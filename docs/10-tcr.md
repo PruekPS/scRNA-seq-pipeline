@@ -104,4 +104,111 @@ patients as replicates — the same reasoning as pseudobulk (page 9).
 
 ---
 
+## Optional: CDR3s from WT reads alone, when there is no TCR library
+
+Use this only when no Evercode TCR library exists, for example for an archived
+sample or a species without a TCR kit. **A TCR library is far better whenever you
+can make one.** Some ordinary WT reads happen to cross the CDR3, and
+[TRUST4](https://doi.org/10.1038/s41592-021-01142-2) can assemble them. Step 18
+gives TRUST4 one barcode per cell, because each Parse well has a different round 1
+barcode for each primer type.
+
+**What to expect.** Measured against a matched TCR library, one library each from
+human PBMC and mouse lung, both with 75 bp reads:
+
+| | Human PBMC | Mouse lung |
+|---|---|---|
+| TCR-library cells with the same CDR3 in WT, any chain, at about 20,000 reads per cell | 11% | 17% |
+| The same, at full depth (89,000 human, 42,000 mouse) | 28% | 27% |
+| The same, **both chains**, at full depth | 2.5% | 2.6% |
+| Calls that agree where the TCR library read that chain (amino acids), full depth | 94% | 81% |
+| The same, keeping calls with at least 2 reads | 98% | 85% |
+| Non-T cells with a call, full depth | 0.35% | 6.1% |
+
+The denominator is cells with a TCR-library call, so cells the library missed
+cannot count. Requiring 2 reads costs most of the recovery: 28% falls to 9% (human).
+
+Read this as: **single chains in a minority of T cells, and paired clonotypes
+almost never.** Large clones are the most reachable result. A TRB clone with at
+least 5 cells had at least one correct call in 67% of cases (human, about 22,000
+reads per cell) and 46% (mouse, about 21,000). These are 15 and 11 clones, so treat
+the percentages as rough.
+
+Tissue is less clean than blood. Most CDR3s called in non-T cells also occur in the
+TCR library, which suggests T-cell RNA in those barcodes (doublets or ambient RNA)
+rather than assembly errors, although this was not shown directly. Always look at
+where the calls fall.
+
+**Run it.** Install once, then run per sublibrary:
+
+```bash
+sbatch --account=<g> --qos=<q> envs/install_trust4.slurm /path/to/envs/trust4 /path/to/trust4_refs
+
+TRUST4_ENV=/path/to/envs/trust4 sbatch --account=<g> --qos=<q> --output=$LOG/wt-cdr3-%j.out \
+  pipeline/run_wt_cdr3.slurm $OUT/wt_cdr3/sub1 R1.fastq.gz R2.fastq.gz \
+  <wt_sublibrary>/process/barcode_data.csv /path/to/trust4_refs/hg38_bcrtcr.fa \
+  /path/to/trust4_refs/human_IMGT+C.fa
+```
+
+For mouse, use `GRCm38_bcrtcr.fa` and `mouse_IMGT+C.fa`. Barcode positions are
+checked for v3 and v4 chemistry; for anything else set `BC_FORMAT`. If `decode`
+warns that more than half the reads have no barcode, the positions or the chemistry
+are wrong.
+
+Then write a table step 12 can read, keeping WT cells only:
+
+```bash
+python scripts/18_wt_cdr3.py export --trust4-airr $OUT/wt_cdr3/sub1/f1/all_barcode_airr.tsv \
+  --barcode-data <wt_sublibrary>/process/barcode_data.csv \
+  --wt-cells <wt_sublibrary>/all-sample/DGE_filtered/cell_metadata.csv \
+  --output $OUT/wt_cdr3/sub1/wt_cdr3_airr.tsv
+python scripts/12_tcr_attach.py --wt-input $OUT/04b_annotated.h5ad --tcr-suffix-format '__s{label}' \
+  --airr $OUT/wt_cdr3/sub1/wt_cdr3_airr.tsv 1 --output $OUT/12_wt_cdr3.h5ad
+```
+
+**Do not read step 13's numbers as a repertoire.** Steps 12 and 13 define clonotypes
+for paired receptors, and these data are nearly all single chains. Group cells by
+one chain yourself, and describe clones you detect rather than diversity or absence:
+a clone not seen here may simply not have been read.
+
+**Check a new species or kit against a TCR library if you can.** Run the same job
+with `FRACTIONS="1 0.5 0.25 0.125"`, then `18_wt_cdr3.py score` and `plot` give the
+numbers above for your data. Without a TCR library, nothing tells you the calls are
+right. At the least, check that calls sit in T-cell clusters.
+
+**Relaxed settings, for WT retrieval only.** Parse's rule for Evercode TCR data
+(barcode in a WT cell and an assigned `clonotype_id`) still applies to real TCR
+libraries. Step 18 reads neither library output, so it keeps single chains anyway.
+Two more relaxations were tested at full depth:
+
+| Setting | Human PBMC | Mouse lung | Advice |
+|---|---|---|---|
+| `decode --max-mismatch 2` | no change in calls or recovery | recovery 27.1% to 27.2% | leave at the default of 1 |
+| `export` without `--wt-cells` (calls on any barcode) | 11% more calls | 53% more calls | use for clone lists; these barcodes have no cell state |
+
+Agreement with `TCR_unfiltered` on all barcodes was 94% (human) and 83% (mouse),
+similar to the called-cell results.
+
+**Few T cells or nuclei: check first.** One canine FFPE single-nuclei run (2,470
+cells after QC, 99 of them T/NK, 75 bp reads) gave **one** TCR call, from one read,
+with its start called one codon early. A build check on human data gave identical calls with the same
+IMGT-only reference route, so the route was not the cause. Reads holding TRB
+constant-region sequence were about 65 times rarer per mapped read in those T/NK
+nuclei than in human PBMC T cells, on one run and with exact matching. Before
+running this step, add up the mapped reads in your T cells. If there are about
+a million or fewer, expect little or nothing, however relaxed the settings.
+
+**A species without TRUST4 references.** TRUST4's `BuildImgtAnnot.pl` makes one, for
+example for dog:
+
+```bash
+perl $TRUST4_ENV/bin/BuildImgtAnnot.pl Canis_lupus_familiaris > dog_IMGT+C.fa
+awk '/^>/{print;next}{gsub(/\./,"");print}' 'dog_IMGT+C.fa' > dog_vdjc_nogap.fa
+```
+
+Give `dog_vdjc_nogap.fa` as `VDJC_FASTA` and `dog_IMGT+C.fa` as `IMGT_FASTA`. Do not
+commit these files to a public repository; check IMGT's licence first.
+
+---
+
 Next: [11. Running at scale with SLURM](11-running-on-slurm.md)

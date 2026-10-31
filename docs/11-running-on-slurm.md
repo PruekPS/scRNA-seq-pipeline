@@ -34,6 +34,7 @@ mkdir -p $PROJECT/logs     # page 2 already did this; harmless to repeat
 | `run_pseudobulk_de.slurm` | 10 → 11 differential expression | `OUT_DIR CONDITION_COL A B [annotation_col] [sample_col]` + optional `COVARIATES=`, `PAIR_COL=`, `INPUT_H5AD=` | 4 CPU, 64 GB, 4 h |
 | `run_trajectory.slurm` | 08 → 09 trajectories (uses `scrna-traj`) | `OUT_DIR ANNOTATION_COL ROOT_CLUSTER [n_states]` + optional `INPUT_H5AD=` | 8 CPU, 200 GB, 12 h — not yet sized on real data |
 | `run_tcr.slurm` | 12 → 13 T-cell receptors | `OUT_DIR WT_H5AD AIRR_ROOT [sample_col] [group_col] [annotation_col]` | 4 CPU, 64 GB, 4 h |
+| `run_wt_cdr3.slurm` | optional: 18 CDR3s from WT reads, no TCR library (page 10) | `OUT_DIR R1 R2 BARCODE_DATA VDJC_FASTA IMGT_FASTA`, with `TRUST4_ENV` set | 16 CPU, 64 GB, 2 days |
 
 `[square brackets]` mean optional. The DE and trajectory jobs use `04c_celltypist.h5ad` if present,
 else `04b_annotated.h5ad`; name another file with `INPUT_H5AD=/path/file.h5ad`.
