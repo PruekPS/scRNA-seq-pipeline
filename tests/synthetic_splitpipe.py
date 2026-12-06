@@ -29,7 +29,9 @@ Planted truth (truth_cells.csv, truth.json) so results can be checked, not just 
   6 cell types with their real marker genes (from 04b's human dictionary);
   2 patients x 2 time points (pre, 6h); 3 sublibraries, every sample in every sublibrary;
   DEG1-DEG10 4x higher at 6h in every cell type; PATG1-PATG30 3x higher in patient P2;
-  3 expanded CD8 clones in P1 present at BOTH time points; 1 public clone (2 T cells per patient).
+  3 expanded CD8 clones in P1 present at BOTH time points; 1 public clone (2 T cells per patient);
+  ~1 in 12 other TCR barcodes are single-chain (beta only), so split-pipe's barcode_report.tsv gives them
+  no clonotype_id and step 12's default Parse rule must drop them.
 This is synthetic: it proves the pipeline handles split-pipe's formats and recovers known
 signal. It is not a substitute for checking the real outputs once they exist.
 
@@ -222,20 +224,48 @@ def make_tcr(cells, rng):
                 "cell_id": c["bc_wells"], "read_count": int(rng.integers(5, 300)),
                 "transcript_count": int(rng.integers(1, 40)), "isMultiplet": "0", "isPaired": "1",
                 "sample_name": c["sample"]})
-    return pd.DataFrame(rows), truth_clone
+    tcr = pd.DataFrame(rows)
+    # Parse's clonotype rule: plant single-chain barcodes (beta only, no clonotype_id) that step 12 must
+    # drop by default. Own generator, so every draw above (cells, clones) stays unchanged.
+    rng_orph = np.random.default_rng(14)
+    plain = sorted(set(tcr["cell_id"]) - set(truth_clone))
+    orphans = set(rng_orph.choice(plain, size=max(1, len(plain) // 12), replace=False))
+    tcr = tcr[~(tcr["cell_id"].isin(orphans) & (tcr["locus"] == "TRA"))].copy()
+    tcr.loc[tcr["cell_id"].isin(orphans), "isPaired"] = "0"
+    pairs = tcr.pivot_table(index="cell_id", columns="locus", values="junction_aa", aggfunc="first")
+    paired = pairs.dropna()
+    ids = {k: f"clonotype_{i + 1}" for i, k in enumerate(sorted(set(zip(paired["TRA"], paired["TRB"]))))}
+    clono = {c: ids[(r["TRA"], r["TRB"])] for c, r in paired.iterrows()}
+    tcr["_clonotype"] = tcr["cell_id"].map(clono).fillna("NA")
+    return tcr, truth_clone
+
+
+def barcode_report(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per barcode, like split-pipe's barcode_report.tsv (subset of its columns)."""
+    wide = df.pivot_table(index="cell_id", columns="locus", values="junction_aa", aggfunc="first")
+    first = df.drop_duplicates("cell_id").set_index("cell_id")
+    rep = pd.DataFrame({"cell_id": first.index,
+                        "TRA_cdr3_aa": wide.reindex(first.index).get("TRA", pd.Series(dtype=str)).fillna("NA").values,
+                        "TRB_cdr3_aa": wide.reindex(first.index).get("TRB", pd.Series(dtype=str)).fillna("NA").values,
+                        "clonotype_id": first["_clonotype"].values,
+                        "isMultiplet": first["isMultiplet"].values, "isPaired": first["isPaired"].values})
+    return rep
 
 
 def write_tcr_tree(root: pathlib.Path, tcr: pd.DataFrame):
     for s, df in list(tcr.groupby("sample_name")) + [("all-sample", tcr)]:
         d = root / s / "TCR_filtered"
         d.mkdir(parents=True, exist_ok=True)
-        df.to_csv(d / "tcr_annotation_airr.tsv", sep="\t", index=False)
+        df.drop(columns="_clonotype").to_csv(d / "tcr_annotation_airr.tsv", sep="\t", index=False)
+        barcode_report(df).to_csv(d / "barcode_report.tsv", sep="\t", index=False)
         # split-pipe also writes every barcode here: the same cells plus low-confidence ones, in the
         # same folder tree. Step 12 must not pick these up by accident.
         extra = df.head(2).assign(cell_id="99_99_99__s1")
         d = root / s / "TCR_unfiltered"
         d.mkdir(parents=True, exist_ok=True)
-        pd.concat([df, extra]).to_csv(d / "tcr_annotation_airr.tsv", sep="\t", index=False)
+        both = pd.concat([df, extra])
+        both.drop(columns="_clonotype").to_csv(d / "tcr_annotation_airr.tsv", sep="\t", index=False)
+        barcode_report(both).to_csv(d / "barcode_report.tsv", sep="\t", index=False)
 
 
 def main(out: pathlib.Path):
@@ -279,6 +309,7 @@ def main(out: pathlib.Path):
     json.dump({"planted_de_genes": [f"DEG{i}" for i in range(1, 11)],
                "patient_effect_genes": [f"PATG{i}" for i in range(1, 31)],
                "n_cells": int(len(cells)), "n_tcr_cells": int(tcr["cell_id"].nunique()),
+               "n_tcr_clonotype_cells": int(tcr.loc[tcr["_clonotype"] != "NA", "cell_id"].nunique()),
                "n_empty_barcodes": int(len(empties)), "good_cutoff": GOOD_CUTOFF,
                "unstable_cutoff": {"sample": UNSTABLE_SAMPLE, "run": f"s{UNSTABLE_SUBLIB}"}},
               open(out / "truth.json", "w"), indent=2)

@@ -68,7 +68,11 @@ workers before asking for more memory.
 | loader stops: `Samples with cells but no --sample-sheet row` | sheet names differ from split-pipe's sample names | copy the names exactly (case, underscores) |
 | `00c` says `FLAGGED`: two sublibraries share most barcodes | the same material is in both libraries | stop and check the bench records; see page 3 |
 | UMAP has small islands that are each one sample, one sublibrary and one well | a library with short inserts | `00d_check_read_structure.py` (page 3) |
-| step 01 warns Scrublet called only a few doublets | its automatic threshold may have failed | doublets are still there: look for clusters with very high counts or mixed markers |
+| step 01 warns Scrublet called only a few doublets | its automatic threshold may have failed | look at `qc_plots/doublet_scores.png`, then rerun with `--doublet-rate-fallback` or `--doublet-threshold` (page 5) |
+| step 01 stops: `QC kept 0 of N cells; most were removed by the mt filter` | a nuclear gene shares the mitochondrial prefix (dog `MT-III`), or the prefix is wrong | read the printed mitochondrial gene list; `--mt-exclude MT-III` or fix `--species` (page 5) |
+| step 01 lists no mitochondrial genes for a species that should have them | the reference has no mitochondrial genome (e.g. Ensembl dog ROS_Cfam_1.0) | add it and rebuild the reference (page 3) |
+| split-pipe's valid-barcode rate is low (about 50%) | many read pairs may carry an artifact sequence instead of a barcode | `00d_check_read_structure.py` with `--r2` and `--r2-window` (page 3) |
+| 04b warns that most markers of a label are detected in under 2% of cells | the transcripts were not captured (common in nuclei and FFPE samples) | that label cannot be called from these data; use detected markers (page 5) |
 | step 14 stops: `No TF has 5+ targets` | the network's species does not match the data | fetch the right one with `14a_fetch_collectri.py` (page 9) |
 | step 13 stops: `No cell has a usable TCR` | no TCR cell passed step 12 | read step 12's match rate and chain-pairing report |
 | `layout note ...: overlap` while saving a figure | two labels overlap | look at the figure; shorten names, or move the labels in Illustrator using the PDF (page 13) |
@@ -82,6 +86,8 @@ workers before asking for more memory.
 | many `Ambiguous (A / B)` labels | the marker sets cannot separate those clusters confidently | look at `top_markers.csv` for those clusters; for non-blood tissue, extend the marker dictionary in `04b_better_annotation.py` |
 | step 12 stops: `Only N% of TCR cell ids match` | WT and TCR cell names differ (usually the sublibrary tag) | follow the option the message names (`--tcr-suffix-format`, `--strip-tcr-suffix`) |
 | step 12 stops: one sublibrary `matched only N%` | TCR was combined in a different sublibrary order than WT | re-combine TCR in the WT order |
+| step 12 stops: `No barcode_report.tsv next to ...` | Parse's clonotype rule needs split-pipe's barcode report beside each AIRR table | copy it from the same split-pipe folder, or `--clonotype-rule none` for tables split-pipe did not make (page 10) |
+| step 12 has fewer TCR cells than before | Parse's rule now drops barcodes without a `clonotype_id` (single chain or multiplet) | expected; the summary's `n_dropped_without_clonotype_id` gives the count (page 10) |
 | step 12 warns few TCR cells are in T-cell clusters | wrong cell matching, doublets, or annotation without T-cell labels | do not use the TCR results until explained |
 | step 11: `SKIP '<cell type>': design ... is not estimable` | the covariate lines up exactly with the condition for that cell type | that cell type cannot be tested with this design; drop or change `--covariates` |
 | step 11: `SKIP ... need >= 2 each` | fewer than 2 samples in a condition for that cell type | expected with few samples; not an error |

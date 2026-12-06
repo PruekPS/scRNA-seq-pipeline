@@ -110,6 +110,14 @@ def main(out: pathlib.Path):
         d = out / "airr_root" / s / "TCR_filtered"
         d.mkdir(parents=True, exist_ok=True)
         df.to_csv(d / "tcr_annotation_airr.tsv", sep="\t", index=False)
+        # split-pipe's barcode_report.tsv: clonotype_id only for paired barcodes (step 12's default rule)
+        wide = df.pivot_table(index="cell_id", columns="locus", values="junction_aa", aggfunc="first")
+        wide = wide.reindex(columns=["TRA", "TRB"])
+        both = wide.dropna()
+        lookup = {k: f"clonotype_{i + 1}" for i, k in enumerate(sorted(set(zip(both["TRA"], both["TRB"]))))}
+        ids = wide.apply(lambda r: lookup.get((r["TRA"], r["TRB"]), "NA"), axis=1)
+        pd.DataFrame({"cell_id": wide.index, "clonotype_id": ids.values}).to_csv(
+            d / "barcode_report.tsv", sep="\t", index=False)
     print(f"wrote {adata.n_obs} WT cells, {airr['cell_id'].nunique()} TCR cells, {len(airr)} chains to {out}")
 
 

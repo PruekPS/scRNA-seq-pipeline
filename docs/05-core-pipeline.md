@@ -60,7 +60,13 @@ python scripts/01_qc_filter.py --input $OUT/00_raw.h5ad --output $OUT/01_filtere
 | removes doublets | Scrublet, run **per sample** (`--batch-key sample`) |
 
 `--species` sets the mitochondrial gene prefix (`MT-` human, `mt-` mouse,
-`MT-` dog; override with `--mt-prefix`).
+`MT-` dog; override with `--mt-prefix`). The script prints the genes that match.
+A mitochondrial genome has 13 protein-coding genes (37 with rRNA and tRNA). If
+the list has a nuclear gene that only shares the prefix, such as dog `MT-III`
+(a metallothionein), remove it with `--mt-exclude MT-III`. Otherwise its counts
+raise every cell's mitochondrial %, and the mito filter can remove most cells.
+If QC keeps under 10% of cells, the script warns and names the filter that
+removed most; if it keeps none, it stops with an error.
 
 **Why per sample:** Scrublet assumes it is looking at one library. Pooling 24
 donors into one call broke that assumption *and* ran out of memory on a
@@ -68,7 +74,15 @@ donors into one call broke that assumption *and* ran out of memory on a
 
 **A warning to take seriously:** if Scrublet calls almost no doublets, its automatic threshold may
 have failed (this happened on a real run), and the script says so. Doublets are then still in your
-data: look for clusters with very high counts or mixed markers at step 04.
+data. Look at `qc_plots/doublet_scores.png` (score histogram per sample), then choose one:
+
+| Option | What it does |
+|---|---|
+| `--doublet-rate-fallback 0.06` | only in samples where Scrublet flagged under a fifth of this rate, flag the top 6% of doublet scores instead. Samples where Scrublet worked are unchanged. Set the rate from your kit's expected doublet rate for the cells loaded. |
+| `--doublet-threshold 0.25` | one score cut for every sample, read off the histogram's valley |
+
+The column `doublet_call` records which rule each cell got (`auto`, `fallback` or `manual`). Without
+either option, nothing changes.
 
 **Check `$OUT/qc_plots/qc_violin.png`:** do the flagged outliers look like a real
 separate tail, or did the threshold cut through the middle of the main
@@ -153,6 +167,11 @@ wrong answer.
 - The marker sets are blood-focused. For tissue samples (tumour, stroma,
   endothelium), extend the marker dictionary in the script first — otherwise
   those cells can only come out `Ambiguous` or mislabelled.
+- `marker_plots/marker_detection.csv`: for each marker, the highest share of
+  cells detecting it in any cluster. If most of a label's markers are under
+  `--min-detect` (default 2%) everywhere, the script warns: that label cannot be
+  called from these data, which is common for short transcripts in nuclei and
+  FFPE samples. The report does not change any label.
 - Mouse and dog marker sets are not yet validated against real non-human
   data. On a real mouse lung dataset (2026) the blood-focused sets labelled
   lung cells as "Platelet" and "HSPC"; label tissue samples by reviewing

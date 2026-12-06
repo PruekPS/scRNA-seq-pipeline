@@ -63,6 +63,7 @@ Usage:
 import argparse
 import pathlib
 
+import numpy as np
 import pandas as pd
 import scanpy as sc
 
@@ -179,6 +180,37 @@ def annotate_with_confidence(adata, groupby, marker_dict, margin=0.5):
     return adata, cluster_scores, z, results
 
 
+def marker_detection(adata, groupby, marker_dict, min_detect=0.02):
+    """Per marker: the highest share of cells detecting it in any cluster.
+
+    Single-nucleus and FFPE data lose many short or cytoplasmic transcripts (e.g. NKG7,
+    PRF1, CD8B), so a label can be missing because its markers were never captured, not
+    because the cells are absent. This reports it; it does not change any label.
+    """
+    rows = []
+    groups = adata.obs[groupby].astype(str).to_numpy()
+    for label, genes in marker_dict.items():
+        for g in genes:
+            if g not in adata.raw.var_names:
+                rows.append({"label": label, "gene": g, "in_data": False, "max_cluster_detect": 0.0, "best_cluster": ""})
+                continue
+            x = adata.raw[:, g].X
+            hit = (x.toarray() if hasattr(x, "toarray") else np.asarray(x)).ravel() > 0
+            share = pd.Series(hit).groupby(groups).mean()
+            rows.append({"label": label, "gene": g, "in_data": True, "max_cluster_detect": round(float(share.max()), 4),
+                         "best_cluster": str(share.idxmax())})
+    table = pd.DataFrame(rows)
+    table["low_detection"] = table["max_cluster_detect"] < min_detect
+    weak = table.groupby("label")["low_detection"].agg(["sum", "size"])
+    weak = weak[weak["sum"] * 2 > weak["size"]]
+    if len(weak):
+        print(f"WARNING: most markers are detected in under {min_detect:.0%} of cells of every cluster for: "
+              + ", ".join(f"{lab} ({int(r['sum'])}/{int(r['size'])})" for lab, r in weak.iterrows()))
+        print("  These labels cannot be called reliably. In nuclei or FFPE data, short transcripts are often lost;"
+              " check marker_detection.csv and use markers that are detected. See docs/05-core-pipeline.md.")
+    return table
+
+
 def save_marker_plots(adata, groupby, marker_dict, plot_dir):
     plot_dir = pathlib.Path(plot_dir)
     plot_dir.mkdir(parents=True, exist_ok=True)
@@ -203,6 +235,9 @@ def main():
     parser.add_argument("--margin", type=float, default=0.5,
                          help="Minimum z-score gap (in SDs) between top and runner-up label "
                               "to accept a confident assignment; below this, cluster is 'Ambiguous'")
+    parser.add_argument("--min-detect", type=float, default=0.02,
+                         help="Report markers detected in fewer than this share of cells in every cluster "
+                              "(default 0.02). Report only; labels do not change.")
     parser.add_argument("--markers-csv", default=None, help="Optional path to write the top-markers-per-cluster table")
     args = parser.parse_args()
 
@@ -228,6 +263,8 @@ def main():
 
     figstyle.apply_style()
     save_marker_plots(adata, groupby, marker_dict, args.plot_dir)
+    detection = marker_detection(adata, groupby, marker_dict, args.min_detect)
+    detection.to_csv(pathlib.Path(args.plot_dir) / "marker_detection.csv", index=False)
 
     if args.markers_csv:
         markers_df.to_csv(args.markers_csv, index=False)

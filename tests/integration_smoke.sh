@@ -70,6 +70,10 @@ step "12 TCR attach -- combined TCR output"
 python scripts/12_tcr_attach.py --wt-input "${R}/04b_annotated.h5ad" --airr-root "${F}/tcr_comb" \
   --output "${R}/12_tcr.h5ad" --plot-dir "${R}/tcr_plots"
 
+step "12 TCR attach -- --clonotype-rule none keeps single-chain barcodes"
+python scripts/12_tcr_attach.py --wt-input "${R}/04b_annotated.h5ad" --airr-root "${F}/tcr_comb" \
+  --clonotype-rule none --output "${R}/12_tcr_rule_none.h5ad" --plot-dir "${R}/tcr_plots_rule_none"
+
 step "12 TCR attach -- per-sublibrary TCR outputs + --tcr-suffix-format"
 AIRR_ARGS=()
 for d in "${F}"/tcr_persub/s*; do

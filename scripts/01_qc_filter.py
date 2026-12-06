@@ -12,9 +12,22 @@ Usage:
     python 01_qc_filter.py --input raw.h5ad --output filtered.h5ad --mad 3 --species mouse
     python 01_qc_filter.py --input raw.h5ad --output filtered.h5ad --species canine --mt-prefix MT-
     python 01_qc_filter.py --input raw.h5ad --output filtered.h5ad --batch-key sample
+    # Scrublet's automatic threshold failed (almost no doublets called): fall back per batch
+    python 01_qc_filter.py --input raw.h5ad --output filtered.h5ad --doublet-rate-fallback 0.06
+    # canine reference with dog mtDNA added; MT-III is a nuclear metallothionein gene, not mitochondrial
+    python 01_qc_filter.py --input raw.h5ad --output filtered.h5ad --species canine --mt-exclude MT-III
+
+Doublet options (default behaviour unchanged): Scrublet's automatic threshold can
+fail and call almost nothing. --doublet-rate-fallback R flags, in each batch where
+Scrublet called fewer than R/5 of cells, the R fraction of cells with the highest
+doublet score instead. --doublet-threshold T replaces the automatic call with
+doublet_score > T everywhere. qc_plots/doublet_scores.png shows the score
+distribution per batch so a threshold can be chosen by eye; obs `doublet_call`
+records which rule decided each cell (auto, fallback or manual).
 """
 import argparse
 import pathlib
+import sys
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -41,9 +54,23 @@ def is_outlier(adata, metric, n_mads, upper_only=False):
     return high if upper_only else (values < med - n_mads * mad) | high
 
 
-def compute_qc_metrics(adata, mt_prefix):
+def compute_qc_metrics(adata, mt_prefix, mt_exclude=()):
     adata.var["mt"] = adata.var_names.str.startswith(mt_prefix)
+    excluded = [g for g in mt_exclude if g in adata.var_names]
+    if excluded:
+        adata.var.loc[excluded, "mt"] = False
+    unknown = sorted(set(mt_exclude) - set(excluded))
+    if unknown:
+        print(f"note: --mt-exclude genes not in this data: {unknown}")
     n_mt = int(adata.var["mt"].sum())
+    names = sorted(adata.var_names[adata.var["mt"]])
+    # A mitochondrial genome has ~13 protein-coding genes (37 with rRNA/tRNA). Listing the matches
+    # catches nuclear genes that only share the prefix, e.g. dog MT-III (metallothionein).
+    print(f"Mitochondrial genes (prefix '{mt_prefix}'): {n_mt}"
+          + (f" -- {', '.join(names)}" if 0 < n_mt <= 60 else ""))
+    if n_mt > 40:
+        print(f"WARNING: {n_mt} genes match '{mt_prefix}', more than a mitochondrial genome holds. Some may be "
+              "nuclear genes sharing the prefix; list them and pass --mt-exclude.")
     if n_mt == 0:
         print(f"WARNING: 0 genes matched mt-prefix '{mt_prefix}' -- pct_counts_mt will be 0 for "
               f"every cell and the mito QC filter will do nothing. Check --species/--mt-prefix "
@@ -67,7 +94,41 @@ def flag_outliers(adata, n_mads, hard_mt_ceiling):
     return adata
 
 
-def flag_doublets(adata, batch_key=None):
+def apply_doublet_rules(adata, batch_key=None, rate_fallback=None, manual_threshold=None):
+    """Keep Scrublet's automatic call, or replace it per batch (fallback) or everywhere (manual)."""
+    adata.obs["predicted_doublet"] = adata.obs["predicted_doublet"].astype(bool)
+    adata.obs["doublet_call"] = "auto"
+    use_batches = batch_key and batch_key in adata.obs and adata.obs[batch_key].nunique() > 1
+    groups = adata.obs[batch_key].astype(str) if use_batches else np.repeat("all", adata.n_obs)
+    groups = np.asarray(groups)
+    scores = adata.obs["doublet_score"].to_numpy()
+
+    if manual_threshold is not None:
+        adata.obs["predicted_doublet"] = scores > manual_threshold
+        adata.obs["doublet_call"] = "manual"
+        print(f"Doublets: manual threshold doublet_score > {manual_threshold} "
+              f"({int(adata.obs['predicted_doublet'].sum()):,} cells)")
+    elif rate_fallback is not None:
+        fell_back = []
+        for g in np.unique(groups):
+            m = groups == g
+            auto_rate = float(adata.obs["predicted_doublet"].to_numpy()[m].mean())
+            if auto_rate < rate_fallback / 5:
+                cut = np.quantile(scores[m], 1 - rate_fallback)
+                idx = np.where(m)[0]
+                adata.obs.iloc[idx, adata.obs.columns.get_loc("predicted_doublet")] = scores[m] > cut
+                adata.obs.iloc[idx, adata.obs.columns.get_loc("doublet_call")] = "fallback"
+                fell_back.append(f"{g} (auto {auto_rate:.2%})")
+        if fell_back:
+            print(f"Doublets: automatic threshold replaced by the top {rate_fallback:.1%} of scores in "
+                  f"{len(fell_back)} batch(es): {', '.join(fell_back)}")
+        else:
+            print(f"Doublets: automatic threshold kept in every batch (none below {rate_fallback / 5:.2%})")
+
+    return adata
+
+
+def flag_doublets(adata, batch_key=None, rate_fallback=None, manual_threshold=None):
     # Running Scrublet pooled across many donors/samples in one call both (a)
     # violates Scrublet's own methodology -- it simulates doublets from and
     # fits a kNN within the SAME library, so mixing 24 donors treats
@@ -84,14 +145,42 @@ def flag_doublets(adata, batch_key=None):
         sc.pp.scrublet(adata, batch_key=batch_key)
     else:
         sc.pp.scrublet(adata)
+    apply_doublet_rules(adata, batch_key, rate_fallback, manual_threshold)
+
     # Scrublet's automatic threshold can fail silently: on a real 165k-cell run it called 2 doublets
     # while clusters of obvious multiplets remained. Say so rather than imply the doublets are gone.
     rate = float(adata.obs["predicted_doublet"].mean())
     if rate < 0.001 and adata.n_obs >= 5000:
         print(f"WARNING: Scrublet called only {rate:.2%} of cells doublets. Its automatic threshold may have "
-              f"failed: do not treat doublets as removed. Check for clusters with very high counts or mixed "
-              f"markers at step 04 (doublet_score is kept in adata.obs).")
+              f"failed: do not treat doublets as removed. Look at qc_plots/doublet_scores.png, then rerun with "
+              f"--doublet-rate-fallback (an expected rate, e.g. 0.06) or --doublet-threshold.")
     return adata
+
+
+def save_doublet_plot(adata, plot_dir, batch_key):
+    groups = (adata.obs[batch_key].astype(str) if batch_key and batch_key in adata.obs
+              else np.repeat("all", adata.n_obs))
+    groups = np.asarray(groups)
+    names = list(np.unique(groups))[:40]
+    ncol = min(4, len(names))
+    nrow = int(np.ceil(len(names) / ncol))
+    fig, axes = figstyle.subplots(nrow, ncol, w_mm=figstyle.DOUBLE, h_mm=28 * nrow)
+    bins = np.linspace(0, max(float(adata.obs["doublet_score"].max()), 0.01), 60)
+    for ax, g in zip(axes.flat, names):
+        m = groups == g
+        sc_ = adata.obs["doublet_score"].to_numpy()[m]
+        called = adata.obs["predicted_doublet"].to_numpy()[m]
+        ax.hist(sc_[~called], bins=bins, color=figstyle.PALETTE[0], linewidth=0)
+        ax.hist(sc_[called], bins=bins, color=figstyle.PALETTE[1], linewidth=0)
+        ax.set_yscale("log")
+        ax.set_title(f"{g}", fontsize=6)
+        ax.set_xlabel("Doublet score")
+    for ax in list(axes.flat)[len(names):]:
+        ax.axis("off")
+    fig.tight_layout()
+    figstyle.save_figure(fig, pathlib.Path(plot_dir) / "doublet_scores",
+                         legend="Scrublet doublet score per batch (log count). Orange: cells called doublets "
+                                "by the rule in obs doublet_call (auto, fallback or manual).")
 
 
 def save_qc_plots(adata, plot_dir):
@@ -155,7 +244,24 @@ def main():
              "Falls back to a single pooled run automatically if this column is missing or "
              "has only one value (e.g. single-sample data) -- pass '' to force pooled mode.",
     )
+    parser.add_argument(
+        "--mt-exclude", nargs="+", default=[], metavar="GENE",
+        help="Genes that match the mitochondrial prefix but are nuclear, left out of pct_counts_mt "
+             "(e.g. MT-III, a dog metallothionein gene, once dog mtDNA genes are named MT-*)",
+    )
+    dbl = parser.add_mutually_exclusive_group()
+    dbl.add_argument(
+        "--doublet-rate-fallback", type=float, default=None, metavar="RATE",
+        help="Where Scrublet's automatic threshold called fewer than RATE/5 of a batch, flag the RATE "
+             "fraction with the highest doublet score instead (e.g. 0.06). Default: off",
+    )
+    dbl.add_argument(
+        "--doublet-threshold", type=float, default=None, metavar="SCORE",
+        help="Replace Scrublet's automatic call with doublet_score > SCORE in every batch. Default: off",
+    )
     args = parser.parse_args()
+    if args.doublet_rate_fallback is not None and not 0 < args.doublet_rate_fallback < 0.5:
+        parser.error("--doublet-rate-fallback must be between 0 and 0.5")
 
     adata = sc.read_h5ad(args.input)
     adata.var_names_make_unique()
@@ -165,12 +271,14 @@ def main():
     sc.pp.filter_genes(adata, min_cells=args.min_cells)
 
     mt_prefix = args.mt_prefix or SPECIES_MT_PREFIX[args.species]
-    adata = compute_qc_metrics(adata, mt_prefix=mt_prefix)
+    adata = compute_qc_metrics(adata, mt_prefix=mt_prefix, mt_exclude=args.mt_exclude)
     adata = flag_outliers(adata, n_mads=args.mad, hard_mt_ceiling=args.mt_ceiling)
-    adata = flag_doublets(adata, batch_key=args.batch_key or None)
+    adata = flag_doublets(adata, batch_key=args.batch_key or None,
+                          rate_fallback=args.doublet_rate_fallback, manual_threshold=args.doublet_threshold)
 
     figstyle.apply_style()
     save_qc_plots(adata, args.plot_dir)
+    save_doublet_plot(adata, args.plot_dir, args.batch_key or None)
 
     n_before = adata.n_obs
     keep = ~adata.obs["qc_outlier"] & ~adata.obs["predicted_doublet"]
@@ -186,6 +294,14 @@ def main():
     print(f"Predicted doublets: {int(adata.obs['predicted_doublet'].sum())} cells")
     print(f"Final:             {n_after} cells x {adata_filtered.n_vars} genes "
           f"({n_before - n_after} removed)")
+    if n_after < 0.1 * n_before:
+        worst = max(("counts", "genes", "mt"), key=lambda k: int(adata.obs[f"outlier_{k}"].sum()))
+        hint = (" Check the mitochondrial gene list printed above; a nuclear gene that shares the"
+                " prefix (e.g. dog MT-III) can be removed with --mt-exclude." if worst == "mt" else "")
+        msg = (f"QC kept {n_after} of {n_before} cells; most were removed by the {worst} filter.{hint}")
+        if n_after == 0:
+            sys.exit("ERROR: " + msg)
+        print("WARNING: " + msg)
 
     pathlib.Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     adata_filtered.write_h5ad(args.output)

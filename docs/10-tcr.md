@@ -48,6 +48,15 @@ or `.tsv.gz`) — a standard "AIRR" format, one row per chain — and matches th
 to your annotated cells by name. It skips the `TCR_unfiltered` folders in the same tree, which hold
 every barcode; use `--include-unfiltered` only if you mean to.
 
+**Parse's rule for which barcodes count (default).** Parse counts a TCR barcode as a cell only if
+it is a WT cell **and** split-pipe gave it a `clonotype_id`. split-pipe assigns one only to
+barcodes that are not multiplets and have both a TRA and a TRB CDR3; single-chain barcodes get
+`NA`. Step 12 reads `barcode_report.tsv` from the same folder as each AIRR table and keeps only
+barcodes with a `clonotype_id`; it prints how many it dropped, and stores split-pipe's id in
+`parse_clonotype_id`. If the report is missing, it stops. `--clonotype-rule none` keeps every
+barcode, including single chains, as earlier versions did. Use it for AIRR tables split-pipe did
+not make (step 18), or to look at single-chain cells on purpose.
+
 **Read its first lines carefully.** It prints how many TCR cells matched:
 
 ```
@@ -59,6 +68,7 @@ match rate per sublibrary/source: s1 98% (n=306), s2 98% (n=305), s3 99% (n=292)
 | ~95–100% overall and per sublibrary | good; the missing few are cells QC removed |
 | it **stops**: under 50% matched overall | cell names differ between WT and TCR, usually the sublibrary tag; the message says which option to use |
 | it **stops**: one sublibrary matches poorly | TCR was combined in a different sublibrary order than WT; re-combine in the same order |
+| it **stops**: `No barcode_report.tsv next to ...` | the AIRR table was copied without split-pipe's barcode report, or was not made by split-pipe | copy `barcode_report.tsv` from the same split-pipe folder, or pass `--clonotype-rule none` |
 
 For TCR sublibraries processed one by one (not combined), give each table with
 the sublibrary's number in the WT combine list:
@@ -163,7 +173,7 @@ python scripts/18_wt_cdr3.py export --trust4-airr $OUT/wt_cdr3/sub1/f1/all_barco
   --wt-cells <wt_sublibrary>/all-sample/DGE_filtered/cell_metadata.csv \
   --output $OUT/wt_cdr3/sub1/wt_cdr3_airr.tsv
 python scripts/12_tcr_attach.py --wt-input $OUT/04b_annotated.h5ad --tcr-suffix-format '__s{label}' \
-  --airr $OUT/wt_cdr3/sub1/wt_cdr3_airr.tsv 1 --output $OUT/12_wt_cdr3.h5ad
+  --airr $OUT/wt_cdr3/sub1/wt_cdr3_airr.tsv 1 --clonotype-rule none --output $OUT/12_wt_cdr3.h5ad
 ```
 
 **Do not read step 13's numbers as a repertoire.** Steps 12 and 13 define clonotypes

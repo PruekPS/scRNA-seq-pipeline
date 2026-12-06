@@ -140,12 +140,35 @@ from 54% to 65.5%, but the share of valid barcodes fell from 84.8% to 67.4% for 
 explained. Compare the result with a clean library before relying on it, or exclude the library
 instead.
 
+## Optional: a dominant sequence in the barcode read
+
+If split-pipe reports a low share of valid barcodes (for example under 60%), check read 2 too. In
+one real FFPE library, about 30% of read pairs carried one fixed sequence where barcode 1 belongs,
+and read 1 of almost all of those pairs was copies of that sequence instead of cDNA (oligo
+concatemers). split-pipe discards these pairs, so nothing in your matrix is wrong, but your usable
+depth is that much lower. Give `00d` read 2 and the barcode position from your kit's read
+structure (Parse's documentation; positions are 0-based):
+
+```bash
+python scripts/00d_check_read_structure.py --output-dir $PROJECT/results/read_check \
+  --fastq lib1 <fastq-folder>/lib1_R1.fastq.gz --r2 lib1 <fastq-folder>/lib1_R2.fastq.gz \
+  --fastq lib2 <fastq-folder>/lib2_R1.fastq.gz --r2 lib2 <fastq-folder>/lib2_R2.fastq.gz \
+  --r2-window <START> <LENGTH>
+```
+
+`barcode_read_check.csv` lists, per library, the most common sequence at that position, its share
+of reads, and how often read 1 of those pairs repeats it or its reverse complement. A library is
+flagged when the top sequence is at least `--dominant-percent` (default 10) of reads **and** at
+least half of those pairs repeat it in read 1. A real barcode can be common (one well loaded
+heavily) but never repeats inside cDNA, so it is not flagged. A flagged library cannot be rescued
+by trimming, because those pairs have no barcode; report the lost share and plan depth around it.
+
 ---
 
-## Single-nuclei and FFPE samples (not yet tested here)
+## Single-nuclei and FFPE samples
 
-**This pipeline has not yet been run on single-nuclei FFPE data**, so treat the following as what to
-check, not as settled settings.
+This pipeline has been run on one single-nuclei FFPE dataset (dog tissue, Evercode WT FFPE Mini).
+The points below come from that run; treat them as what to check, not as settled settings.
 
 - **split-pipe.** Version 1.9.0 has an `--ffpe` option. In its source code, the option raises the
   minimum transcripts for its cell-calling search from 30 to 200, and allows only v3 and v4 chemistry.
@@ -153,12 +176,46 @@ check, not as settled settings.
   Do a dry run on one sublibrary before submitting everything.
 - **Cell calling.** Expect lower counts per nucleus. Run `00a_check_cell_calls.py`, and choose any
   fixed cutoff from your own `barcode_rank.png` rather than from the examples on this page.
+- **Read structure.** Run `00d` with read 2 as well (section above). On the real run, a third of
+  read pairs were oligo concatemers with no barcode, so the valid-barcode rate was about 50%.
 - **QC (step 01).** Its defaults were set on whole cells, so check `qc_plots/qc_violin.png` yourself:
   nuclei should have few mitochondrial transcripts, and a higher share may mean remaining cytoplasm
   or ambient RNA. `--min-genes` (default 200) may remove too many nuclei from degraded FFPE samples.
+- **Mitochondrial genes.** Step 01 prints the genes it counts as mitochondrial. Check the list: a
+  nuclear gene can share the prefix (dog `MT-III`, a metallothionein), and `--mt-exclude MT-III`
+  takes it out. If the list is empty, your reference has no mitochondrial genome; see
+  [the next section](#optional-a-reference-without-a-mitochondrial-genome).
 - **Ambient RNA.** Likely a bigger issue here. See step 05d on [page 5](05-core-pipeline.md).
+- **Short transcripts are lost.** Many short or mostly cytoplasmic transcripts are barely detected
+  in FFPE nuclei. On the real run, NKG7, PRF1 and CD8B were absent, and CD3E was in 9 of 99 T/NK
+  nuclei, so CD4 versus CD8 and cytotoxic states could not be called. Step 04b writes
+  `marker_detection.csv` and warns when a label's markers are almost never detected.
 - **Annotation.** CellTypist's immune models and step 04b's markers were built from whole cells, and
   RNA in the nucleus differs from RNA in the cytoplasm. Confirm labels with `top_markers.csv`.
+
+---
+
+## Optional: a reference without a mitochondrial genome
+
+Some genome assemblies leave out the mitochondrial genome. The Ensembl dog assembly ROS_Cfam_1.0 is
+one: a reference built from it has no mitochondrial genes, so every cell's mitochondrial % is 0 and
+step 01's mito filter does nothing. Check before you run split-pipe:
+
+```bash
+grep -c ',MT-' <reference-folder>/all_genes.csv      # 0 means no mitochondrial genes
+```
+
+To add them, inside a job:
+
+1. Download the species' mitochondrial genome from NCBI RefSeq as FASTA and as GFF3 or GTF (dog:
+   NC_002008.4, 16,727 bp). Check the accession and length on the record.
+2. Rename the contig in both files to one name (for example `MT`), and make each gene name start with
+   your `--mt-prefix` (RefSeq dog names come out as `MT-COX1`, `MT-ND1` and so on).
+3. Append the FASTA to the genome FASTA and the annotation lines to the GTF. Keep the original files.
+4. Build a new reference with split-pipe's `mkref` mode, following Parse's documentation, in a
+   project folder rather than over a shared reference.
+5. Check: `all_genes.csv` should now list 13 protein-coding mitochondrial genes (37 with rRNA and
+   tRNA). Then check step 01's printed list for nuclear genes that share the prefix (dog `MT-III`).
 
 ---
 

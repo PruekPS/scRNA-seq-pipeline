@@ -64,8 +64,16 @@ check("12 combined: TCR cells sit in T-lineage clusters", s12["paired_tcr_cells_
 s12b = json.load(open(R / "tcr_plots_persub" / "tcr_attach_summary.json"))
 check("12 per-sublibrary route gives the same cells", s12b["n_matched_to_wt"] == s12["n_matched_to_wt"],
       f"{s12b['n_matched_to_wt']:,} vs {s12['n_matched_to_wt']:,}")
-check("12 all-sample and TCR_unfiltered folders not loaded", s12["n_tcr_cells"] == planted["n_tcr_cells"],
-      f"{s12['n_tcr_cells']:,} TCR cells read (planted {planted['n_tcr_cells']:,})")
+check("12 all-sample and TCR_unfiltered folders not loaded; Parse rule applied",
+      s12["n_tcr_cells"] == planted["n_tcr_clonotype_cells"],
+      f"{s12['n_tcr_cells']:,} TCR cells kept (planted with a clonotype_id {planted['n_tcr_clonotype_cells']:,}, "
+      f"{s12['n_dropped_without_clonotype_id']:,} single-chain dropped)")
+s12n = json.load(open(R / "tcr_plots_rule_none" / "tcr_attach_summary.json"))
+check("12 --clonotype-rule none keeps single-chain barcodes", s12n["n_tcr_cells"] == planted["n_tcr_cells"],
+      f"{s12n['n_tcr_cells']:,} vs planted {planted['n_tcr_cells']:,}")
+obs12 = ad.read_h5ad(R / "12_tcr.h5ad").obs
+check("12 keeps split-pipe's clonotype_id", obs12["parse_clonotype_id"].notna().sum() == s12["n_matched_to_wt"],
+      f"{int(obs12['parse_clonotype_id'].notna().sum()):,} cells with parse_clonotype_id")
 check("12 mis-ordered sublibraries refused", not (R / "12_should_not_exist.h5ad").exists(), "no output written")
 
 # 13: planted clones recovered

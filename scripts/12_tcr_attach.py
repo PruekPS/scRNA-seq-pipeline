@@ -30,6 +30,17 @@ Sanity gate: paired-TCR cells should sit in T-lineage clusters. If most of
 them land in B-cell or myeloid clusters, the match is wrong (or the data are
 doublets) and the script warns loudly -- don't trust such output.
 
+Parse's clonotype rule (default, --clonotype-rule parse). Parse support's advice
+for Evercode TCR: a barcode counts only if it is in a WT parent cell (the WT
+match below) AND split-pipe gave it a `clonotype_id`. split-pipe assigns one only
+to barcodes that are not multiplets and have both a TRA and a TRB CDR3; every
+other barcode has "NA". The id is read from the `barcode_report.tsv` that
+split-pipe writes next to each AIRR table; the run stops if it is missing. Use
+--clonotype-rule none for AIRR tables that split-pipe did not make (step 18's
+calls from WT reads) or to keep single-chain barcodes on purpose. split-pipe's
+own id is kept in obs `parse_clonotype_id`; it is the same clone across
+sublibraries only for `--mode comb` output.
+
 Only TCR_filtered tables are read from --airr-root. split-pipe also writes
 TCR_unfiltered (every barcode, in the same folder tree); picking both up would
 silently add low-confidence barcodes. To use them on purpose, name the files with
@@ -108,12 +119,47 @@ def discover_airr(args) -> list[tuple[pathlib.Path, str]]:
     return found
 
 
-def load_airr_tables(files: list[tuple[pathlib.Path, str]]) -> pd.DataFrame:
+MISSING_IDS = {"", "NA", "nan", "None", "NaN"}
+
+
+def barcode_report_for(airr_path: pathlib.Path) -> pathlib.Path | None:
+    for name in ("barcode_report.tsv", "barcode_report.tsv.gz"):
+        cand = airr_path.parent / name
+        if cand.exists():
+            return cand
+    return None
+
+
+def apply_clonotype_rule(df: pd.DataFrame, airr_path: pathlib.Path) -> tuple[pd.DataFrame, int]:
+    report = barcode_report_for(airr_path)
+    if report is None:
+        sys.exit(f"No barcode_report.tsv next to {airr_path}. Parse's clonotype rule needs split-pipe's "
+                 "barcode report (cell_id, clonotype_id) from the same folder. For AIRR tables split-pipe "
+                 "did not make (e.g. step 18), pass --clonotype-rule none; nothing was written.")
+    rep = pd.read_csv(report, sep="\t", dtype=str, keep_default_na=False, usecols=lambda c: c in ("cell_id", "clonotype_id"))
+    if "clonotype_id" not in rep.columns:
+        sys.exit(f"{report} has no clonotype_id column (split-pipe older than expected?). "
+                 "Pass --clonotype-rule none to skip Parse's rule; nothing was written.")
+    ids = rep.loc[~rep["clonotype_id"].isin(MISSING_IDS)].drop_duplicates("cell_id").set_index("cell_id")["clonotype_id"]
+    before = df["cell_id"].nunique()
+    df = df[df["cell_id"].isin(ids.index)].copy()
+    df["parse_clonotype_id"] = df["cell_id"].map(ids)
+    return df, before - df["cell_id"].nunique()
+
+
+def load_airr_tables(files: list[tuple[pathlib.Path, str]], rule: str = "parse") -> tuple[pd.DataFrame, int]:
     frames = []
+    dropped = 0
     for path, label in files:
         df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
         df["tcr_source"] = label
-        print(f"  {path} -> {len(df):,} chains, {df['cell_id'].nunique():,} cells (label '{label}')")
+        n = df["cell_id"].nunique()
+        if rule == "parse":
+            df, d = apply_clonotype_rule(df, path)
+            dropped += d
+            print(f"  {path} -> {n:,} cells, {n - d:,} with a split-pipe clonotype_id (label '{label}')")
+        else:
+            print(f"  {path} -> {len(df):,} chains, {n:,} cells (label '{label}')")
         frames.append(df)
     df = pd.concat(frames, ignore_index=True)
     if "sequence_id" in df.columns:
@@ -125,7 +171,10 @@ def load_airr_tables(files: list[tuple[pathlib.Path, str]]) -> pd.DataFrame:
     for col in ("cell_id", "locus", "junction_aa"):
         if col not in df.columns:
             sys.exit(f"AIRR table has no '{col}' column; columns present: {list(df.columns)[:30]}")
-    return df
+    if rule == "parse":
+        print(f"  Parse clonotype rule: dropped {dropped:,} barcodes without a clonotype_id "
+              "(single chain or multiplet); --clonotype-rule none keeps them")
+    return df, dropped
 
 
 def n_cells(df: pd.DataFrame) -> int:
@@ -219,8 +268,10 @@ def attach(adata: ad.AnnData, airr_df: pd.DataFrame, args) -> tuple[ad.AnnData, 
     tcr_cells = {c.cell_id: c for c in ir.io.to_airr_cells(adata_tcr)}
     cells = [tcr_cells[n] if n in tcr_cells else ir.io.AirrCell(n) for n in adata.obs_names]
     adata.obsm["airr"] = ir.io.from_airr_cells(cells).obsm["airr"]
-    src = airr_df.drop_duplicates("cell_id").set_index("cell_id")["tcr_source"]
-    adata.obs["tcr_source"] = src.reindex(adata.obs_names).values
+    first = airr_df.drop_duplicates("cell_id").set_index("cell_id")
+    adata.obs["tcr_source"] = first["tcr_source"].reindex(adata.obs_names).values
+    if "parse_clonotype_id" in first.columns:
+        adata.obs["parse_clonotype_id"] = first["parse_clonotype_id"].reindex(adata.obs_names).values
     return adata, stats
 
 
@@ -307,6 +358,10 @@ def main():
                    help="minimum fraction of TCR cells (overall AND per sublibrary) that must match a WT cell")
     p.add_argument("--allow-partial-match", action="store_true",
                    help="do not stop when one sublibrary matches poorly (not recommended)")
+    p.add_argument("--clonotype-rule", choices=["parse", "none"], default="parse",
+                   help="parse (default): keep only barcodes with a split-pipe clonotype_id in barcode_report.tsv "
+                        "(paired, non-multiplet), as Parse support advises. none: keep every barcode with a TCR "
+                        "chain -- for AIRR tables split-pipe did not make (step 18) or a deliberate sensitivity run")
     p.add_argument("--keep-multiplets", action="store_true", help="keep cells split-pipe flags isMultiplet")
     p.add_argument("--clone-sequence", choices=["aa", "nt"], default="aa")
     p.add_argument("--dual-ir", choices=["primary_only", "all", "any"], default="primary_only")
@@ -326,7 +381,11 @@ def main():
     print(f"  {adata.n_obs:,} cells x {adata.n_vars:,} genes")
 
     print("Reading AIRR tables")
-    airr_df = normalise_airr(load_airr_tables(discover_airr(args)), args.keep_multiplets)
+    if args.clonotype_rule == "parse" and args.keep_multiplets:
+        print("  note: --keep-multiplets has no effect under --clonotype-rule parse "
+              "(split-pipe gives multiplets no clonotype_id)")
+    raw, n_dropped_rule = load_airr_tables(discover_airr(args), args.clonotype_rule)
+    airr_df = normalise_airr(raw, args.keep_multiplets)
 
     print("Matching TCR cells to WT cells")
     adata, stats = attach(adata, airr_df, args)
@@ -335,9 +394,10 @@ def main():
     tcr_qc_and_clonotypes(adata, args)
 
     print("Sanity report")
-    summary = {**stats, **sanity_report(adata, args, plot_dir)}
+    summary = {**stats, "clonotype_rule": args.clonotype_rule,
+               "n_dropped_without_clonotype_id": n_dropped_rule, **sanity_report(adata, args, plot_dir)}
     summary["settings"] = {k: getattr(args, k) for k in
-                           ("clone_sequence", "dual_ir", "same_v_gene", "strip_tcr_suffix", "strip_wt_suffix", "tcr_suffix_format", "allow_partial_match")}
+                           ("clonotype_rule", "clone_sequence", "dual_ir", "same_v_gene", "strip_tcr_suffix", "strip_wt_suffix", "tcr_suffix_format", "allow_partial_match")}
     (plot_dir / "tcr_attach_summary.json").write_text(json.dumps(summary, indent=2, default=str))
 
     adata.write_h5ad(args.output)
