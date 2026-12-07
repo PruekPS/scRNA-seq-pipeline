@@ -101,9 +101,22 @@ population? If the latter, `--mad` is too strict for this dataset.
 > What the real data showed: FFPE nuclei 3–6% by both methods, removing mostly tumour genes
 > from other nuclei. PBMC 4–17% (SoupX) and 4–31% (decontX, median cell), highest in samples
 > made mostly of monocytes; the genes removed most were MALAT1, NEAT1, MT-RNR1/2 and monocyte
-> genes (LYZ, VCAN). So do not assume blood samples are clean. On 140,000 cells and 2 million
-> unfiltered barcodes the step took 31 minutes and 18 GB of memory (ask for 32 GB); on 2,500
-> nuclei, 1 minute.
+> genes (LYZ, VCAN). A per-lineage check changed that reading:
+> - In lymphocytes, monocyte RNA implied 4–8% ambient in every sample, and decontX gave T
+>   cells 4–10%: low and similar everywhere.
+> - decontX's high values in monocyte-rich samples came from the monocytes themselves. In such
+>   a sample the ambient RNA is mostly monocyte RNA, which cannot be told apart inside a
+>   monocyte, so a high value there more likely reflects different monocyte states than
+>   ambient RNA. Before correcting, look at `ambient_per_cell.csv` by cell type: trust the
+>   estimate in cell types that are a minority of the sample, not in the dominant one.
+> - Cells labelled as doublets had the highest decontX values (a useful sanity check).
+> - `--soup-genes HBB HBA1 HBA2 PPBP PF4` gave 0.7–17% with no pattern. In Parse data, red
+>   cells and platelets are barcoded themselves and land among the near-empty barcodes, so these
+>   genes are not a clean ambient marker for blood; prefer genes of a minority cell type
+>   that other cells cannot express.
+>
+> On 140,000 cells and 2 million unfiltered barcodes the step took 31 minutes and 18 GB of
+> memory (ask for 32 GB); on 2,500 nuclei, 1 minute.
 
 Ambient RNA is RNA from broken cells that is counted in other cells: a T cell seems to express a
 macrophage or lung gene. It matters most for tissue, nuclei and FFPE samples.
@@ -148,8 +161,8 @@ you left out of the analysis does not shape the ambient profile (the output name
   with 10–25% planted contamination). The step then records why in the `soupx_note` column,
   prints a NOTE, and still gives decontX's estimates and SoupX's for the other samples. To retry,
   lower SoupX's cutoffs (`--tfidf-min 0.5 --soup-quantile 0.75`), or give genes some cells
-  cannot express (`--soup-genes HBB HBA1 HBA2`), or a fixed `--rho`. `--apply soupx` refuses
-  while any sample has no estimate.
+  cannot express (`--soup-genes`; for blood see the status note above about HBB), or a fixed
+  `--rho`. `--apply soupx` refuses while any sample has no estimate.
 
 Only if the estimates are clearly above zero, agree, and remove the right genes, correct with one
 method and continue from step 02 with the new file:

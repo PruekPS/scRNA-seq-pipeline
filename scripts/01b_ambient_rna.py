@@ -181,7 +181,7 @@ def main():
     p.add_argument("--resolution", type=float, default=0.5, help="Quick-clustering resolution (default 0.5)")
     how = p.add_mutually_exclusive_group()
     how.add_argument("--soup-genes", nargs="+", default=None,
-                     help="SoupX: estimate rho from genes some cells cannot express (e.g. HBB HBA1 HBA2)")
+                     help="SoupX: estimate rho from genes that most cells cannot express, e.g. markers of a minority cell type (in Parse blood data HBB/PPBP are not reliable; see docs page 5)")
     how.add_argument("--rho", type=float, default=None, help="SoupX: use this contamination fraction for every sample")
     p.add_argument("--tfidf-min", type=float, default=1.0,
                    help="SoupX auto mode: marker-gene specificity cutoff (default 1, SoupX's). Lower it "
