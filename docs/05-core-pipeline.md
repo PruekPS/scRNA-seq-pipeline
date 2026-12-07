@@ -398,6 +398,65 @@ unlabelled: check `marker_support`, step 04b and step 05e.
 
 ---
 
+## 04e — Flag clusters that hide another cell type (optional)
+
+```bash
+python scripts/04e_flag_mixed_clusters.py --input $OUT/04b_annotated.h5ad --output $OUT/04e_checked.h5ad \
+  --output-dir $OUT/mixed_check
+# after you have looked at a flagged subcluster's markers, relabel it:
+python scripts/04e_flag_mixed_clusters.py ... --overrides $PROJECT/my_overrides.csv
+```
+
+04b gives every cluster one label. When two cell types are close in expression, Leiden can merge a
+small group of one into a cluster of the other, and the cluster's label hides the group. On a dog
+FFPE nuclei run, dendritic cells (FLT3, LAMP3 and CCR7 high; no CD3E) made up 27% of a cluster
+labelled "T cell". A later cross-lineage check then reported them as T-myeloid doublets.
+
+How it works. Each cluster with at least 40 cells (`--min-cluster`) is split again with Leiden
+(`--sub-resolution 0.5`) on the existing neighbour graph. Subclusters are named `<cluster>.<n>`,
+e.g. `9.1`. Each subcluster with at least 10 cells and 5% of its cluster is scored by the **mean**
+of 04b's per-cell panel scores (the `score_*` columns). A group mean is much steadier than single
+nuclei, whose scores are mostly noise in FFPE data. Each label belongs to a lineage (T/NK, B,
+myeloid, stromal, ...). A subcluster is flagged when:
+
+- neither of its two best labels belongs to the cluster's lineage, **and**
+- its best label beats the best label of the cluster's own lineage by at least 0.15 (`--margin`, in
+  04b's score units).
+
+`Cycling` is never used, because any lineage can cycle (`--ignore-labels`). A tumour-like cluster
+may contain stromal cells without a flag (`--compatible`). A cluster that 04b already called
+`Ambiguous (A / B)` counts both lineages as its own.
+
+Outputs:
+
+| File | What |
+|---|---|
+| `mixed_subclusters.csv` | the flagged subclusters: size, share of the cluster, best and second label, best own-lineage label, median counts |
+| `subcluster_scores.csv` | every subcluster checked, flagged or not, so you can see how close the others came |
+| `mixed_clusters.csv` | one row per cluster with a note, e.g. `subcluster 9.1 (37 cells, 27%) scores as B cell / Dendritic cell` |
+| the `.h5ad` | obs `subcluster` and `mixed_subcluster`; with `--overrides`, `cell_type_reviewed` |
+
+`--overrides` is a CSV with columns `cluster,label`. A row may name a whole cluster (`9`) or a
+subcluster (`9.1`), and a subcluster row wins over its cluster's row. The result goes to
+`cell_type_reviewed`; `cell_type_v2` is never changed. An ID that is not in the object stops the run.
+
+For other panels or your own labels, give `--lineage-map` (CSV `label,lineage`). A label not in the
+built-in table or your map is its own lineage.
+
+| Use with care | Why |
+|---|---|
+| A flag is a prompt, not a verdict | read the subcluster's own top genes and doublet scores before relabelling. A flag can also mark a low-RNA group whose scores come from ambient transcripts: check `median_counts` |
+| The defaults come from one sample | tuned on one dog's FFPE nuclei (about 2,500 nuclei). `--margin` is in raw score units, so it depends on the panel and the data: read `subcluster_scores.csv` before trusting a flag or its absence |
+| A wrong panel label can still be "another lineage" | in that dog, the panel's `B cell` label also scored high in macrophages and dendritic cells, through BANK1, which they also express. The flagged DCs scored as "B cell / Dendritic cell" |
+| The flag says which lineage, not which cell type | the best label is a pointer; the subcluster's own markers decide the name |
+
+**Tested on** a planted mouse-like dataset (`tests/synthetic_mixed_clusters.py`): a T-cell cluster
+hiding 15% dendritic cells that 04b labels plain "T cell". 04e flags exactly that group and nothing
+in the clean fibroblast, macrophage and dendritic-cell clusters. Real data: the dog FFPE run above,
+where the same rule flagged the DC subcluster (27% of the "T cell" cluster).
+
+---
+
 ## 05 / 05b — Refine labels per lineage, flag doublets, apply a curated label map (optional)
 
 ```bash

@@ -116,6 +116,7 @@ scripts/          the pipeline (Python; R for CellChat, DESeq2 and Trailmaker co
   04b_better_annotation.py     confidence-gated cell-type labels (human, mouse, dog; blood or lung/tumour panel)
   04c_celltypist_annotation.py optional: reference-based labels (CellTypist, human immune)
   04d_reference_label_transfer.py optional: cluster labels from any labelled atlas (any tissue, orthologs across species)
+  04e_flag_mixed_clusters.py   optional: flag clusters that hide a group of another cell type; relabel subclusters
   05_refine_annotation.py, 05b_apply_label_map.py        optional: per-lineage refinement, doublet flags, curated label maps
   05c_score_gene_programs.py   optional: published gene programs per cell / per sample (T-cell set built in)
   05d_flag_ambient_stress.py   optional: likely ambient genes; flags ambient and stress genes in DE tables

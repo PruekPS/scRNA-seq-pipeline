@@ -96,6 +96,8 @@ workers before asking for more memory.
 | step 11: `SKIP '<cell type>': design ... is not estimable` | the covariate lines up exactly with the condition for that cell type | that cell type cannot be tested with this design; drop or change `--covariates` |
 | step 11: `SKIP ... need >= 2 each` | fewer than 2 samples in a condition for that cell type | expected with few samples; not an error |
 | step 04b with `--panel lung_tme`: a cluster is `Ambiguous (no panel markers detected; nearest: X)` | none of the panel's labels has its markers in 10% of the cluster's cells | a cell type the panel lacks, or a low-quality cluster: read its top genes; lower `--min-cluster-detect` (e.g. 0.05) for shallow nuclei (page 5) |
+| step 04e flags a subcluster | its panel scores point to another lineage than its cluster's label | read the subcluster's top genes and doublet scores; if it is a real cell type, relabel it with `--overrides` (`9.1,Dendritic cell`); if `median_counts` is low, it may be ambient-heavy nuclei (page 5) |
+| step 04e stops: `No neighbour graph` or `No cell_type_v2 or score_* columns` | the input is not 04b's output | give the `.h5ad` that 04b wrote (page 5) |
 | step 04d: every cluster `Unassigned` | the atlas is from another tissue or species, or gene names do not match | check `Genes shared` in the log; give `--orthologs`; choose an atlas of the same tissue (page 5) |
 | step 04d: a tumour cluster gets a normal label | something in the atlas resembles it | check `marker_support` and the runner-up; confirm with markers and step 05e (page 5) |
 | step 05e: `Only N genes have positions` | the GTF is from another species or reference, or names do not match | use the `genes.gtf` from the split-pipe reference you aligned to (page 5) |
