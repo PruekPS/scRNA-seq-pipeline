@@ -204,7 +204,7 @@ on one mouse lung data set, 158 of 1,104 clones. The log lists any V gene that i
 
 | Data | Clones | What was checked | Result |
 |---|---|---|---|
-| Synthetic (`tests/synthetic_tcr_specificity.py`) | about 370 per species | planted families found by every test; random expansion and sibling pairs not; Parse spellings; errors | 13/13 checks |
+| Synthetic (`tests/synthetic_tcr_specificity.py`) | about 370 per species | planted families found by every test; random expansion and sibling pairs not; Parse spellings; errors | 13/13 checks, in environments built by both installers (turboGliph 0.99.1, Bioconductor git commit 42bb77d) |
 | Human blood, one patient, CD8 T cells, Parse WT + TCR | 697 (112 E, 285 S) | the same question answered earlier by a separate hand-written analysis | primary P = 0.35 (earlier 0.34), within TRBV 0.23 (0.24); alpha V agreement 34%, 48%, 55% (identical); VDJdb neighbours 40% vs 40% (identical); GLIPH2 7/105 vs 7/263 (identical). Background enrichment at radius 12: 4/106 vs 4/263, against 13/106 vs 10/263 earlier, which had counted neighbours' sibling clones (see above). 1.5 min, 4 CPUs |
 | Mouse lung T cells, Parse WT + TCR, all samples | 5,404 | runs at this size; mouse gene names | 0 clones dropped (158 before the mouse spellings were added); 5 min, 4 CPUs, 16 GB |
 

@@ -156,11 +156,11 @@ def main():
         ok = g.returncode == 0 and (o / "gliph2" / "gliph2_summary.csv").exists()
         gs = pd.read_csv(o / "gliph2" / "gliph2_summary.csv").iloc[0] if ok else None
         mem = pd.read_csv(o / "gliph2" / "gliph2_group_members.csv") if ok else None
-        fam_cdr3 = set(cl.loc[cl.TRA_v.isin(["TRAV14DV4", "TRAV20", "TRAV17"]), "TRB_cdr3"])
+        fam_cdr3 = set(big.TRB_cdr3)                    # the 15 planted family members
         check("13c GLIPH2: planted families grouped, expanded > singletons",
               ok and gs.frac_E > gs.frac_S and len(fam_cdr3 & set(mem.CDR3b)) >= 10,
               f"E {gs.E_in_group}/{gs.n_E} vs S {gs.S_in_group}/{gs.n_S}; family CDR3b in groups "
-              f"{len(fam_cdr3 & set(mem.CDR3b))}/15" if ok else (g.stderr[-800:] + g.stdout[-400:]))
+              f"{len(fam_cdr3 & set(mem.CDR3b))}/{len(fam_cdr3)}" if ok else (g.stderr[-800:] + g.stdout[-400:]))
 
     r, o = run(out, "neg", out / "tcr_cells.csv", "--focal-samples", "S2")
     if r.returncode != 0:
