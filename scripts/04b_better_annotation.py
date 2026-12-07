@@ -59,6 +59,16 @@ Usage:
         --species mouse
     python 04b_better_annotation.py --input clustered.h5ad --output annotated_v2.h5ad \
         --species canine
+
+Tissue (non-blood) samples: --panel lung_tme uses configs/marker_panels/lung_tme_<species>.csv
+(24 lung and tumour-microenvironment lineages: immune, myeloid incl. alveolar and interstitial
+macrophages and osteoclasts, endothelial, stromal, lung epithelial, mesothelial, osteoblastic,
+cycling). --marker-file uses your own CSV (columns label,gene). With either, a label can only win
+a cluster where its markers are detected (--min-cluster-detect, default 10% of the cluster's cells)
+and score above background (--min-score, default 0): a tissue panel has labels absent from a
+sample, and comparing clusters alone can crown one of those.
+    python 04b_better_annotation.py --input clustered.h5ad --output annotated_v2.h5ad \
+        --species mouse --panel lung_tme
 """
 import argparse
 import pathlib
@@ -130,6 +140,8 @@ FINE_PBMC_MARKERS_CANINE = {
     "HSPC": ["CD34", "SPINK2"],
 }
 
+PANEL_DIR = pathlib.Path(__file__).resolve().parent.parent / "configs" / "marker_panels"
+
 SPECIES_MARKERS = {
     "human": FINE_PBMC_MARKERS_HUMAN,
     "mouse": FINE_PBMC_MARKERS_MOUSE,
@@ -137,12 +149,48 @@ SPECIES_MARKERS = {
 }
 
 
+def load_marker_file(path):
+    """label -> genes from a CSV with columns label,gene (one row per gene; '#' lines skipped)."""
+    t = pd.read_csv(path, comment="#", dtype=str).dropna(how="all")
+    t.columns = [c.strip().lower() for c in t.columns]
+    if not {"label", "gene"} <= set(t.columns):
+        raise SystemExit(f"{path}: needs columns 'label' and 'gene', found {list(t.columns)}")
+    t = t.dropna(subset=["label", "gene"])
+    t["label"], t["gene"] = t["label"].str.strip(), t["gene"].str.strip()
+    panel = {lab: list(dict.fromkeys(g["gene"])) for lab, g in t.groupby("label", sort=False)}
+    if len(panel) < 2:
+        raise SystemExit(f"{path}: needs at least two labels to compare")
+    return panel
+
+
 def detect_markers(adata, groupby, n_genes=25):
     sc.tl.rank_genes_groups(adata, groupby=groupby, method="wilcoxon", use_raw=True)
     return sc.get.rank_genes_groups_df(adata, group=None).groupby("group").head(n_genes)
 
 
-def annotate_with_confidence(adata, groupby, marker_dict, margin=0.5):
+def cluster_detection(adata, groupby, present):
+    """Per cluster and label: the share of the cluster's cells detecting each marker, averaged
+    over the label's markers."""
+    groups = adata.obs[groupby].astype(str)
+    out = {}
+    for label, genes in present.items():
+        if not genes:
+            continue
+        x = adata.raw[:, genes].X
+        hit = (x > 0).astype(np.float32)
+        hit = hit.toarray() if hasattr(hit, "toarray") else np.asarray(hit)
+        out[label] = pd.DataFrame(hit, index=adata.obs_names).groupby(groups.to_numpy()).mean().mean(axis=1)
+    return pd.DataFrame(out)
+
+
+def annotate_with_confidence(adata, groupby, marker_dict, margin=0.5, min_score=None, min_cluster_detect=None):
+    """Label each cluster by z-scored marker-set scores.
+
+    With min_score / min_cluster_detect (tissue panels), a label can only win a cluster where
+    its markers are detected (on average in at least min_cluster_detect of the cluster's cells)
+    and its score is above background. Without this, a label absent from the whole sample has a
+    column of pure noise, which z-scoring stretches to the same scale as real labels, so it can
+    win a cluster or make a real label look ambiguous."""
     present = {
         label: [g for g in genes if g in adata.raw.var_names]
         for label, genes in marker_dict.items()
@@ -151,12 +199,15 @@ def annotate_with_confidence(adata, groupby, marker_dict, margin=0.5):
     if missing:
         print(f"Warning: no marker genes found in var_names for: {list(missing)} -- skipping these labels")
 
+    def col(label):   # h5ad cannot store '/' in a column name
+        return "score_" + label.replace("/", "-")
+
     for label, genes in present.items():
         if genes:
-            sc.tl.score_genes(adata, gene_list=genes, score_name=f"score_{label}", use_raw=True)
+            sc.tl.score_genes(adata, gene_list=genes, score_name=col(label), use_raw=True)
 
-    score_cols = [f"score_{label}" for label in present if present[label]]
-    labels = [c.replace("score_", "", 1) for c in score_cols]
+    labels = [label for label in present if present[label]]
+    score_cols = [col(label) for label in labels]
     cluster_scores = adata.obs.groupby(groupby, observed=True)[score_cols].mean()
     cluster_scores.columns = labels
 
@@ -165,9 +216,29 @@ def annotate_with_confidence(adata, groupby, marker_dict, margin=0.5):
     std = cluster_scores.std(axis=0, ddof=0).replace(0, 1.0)
     z = (cluster_scores - cluster_scores.mean(axis=0)) / std
 
+    gated = min_score is not None or min_cluster_detect is not None
+    if gated:
+        detect = cluster_detection(adata, groupby, present).reindex(index=z.index.astype(str), columns=labels)
+        detect.index = z.index
+        eligible = pd.DataFrame(True, index=z.index, columns=labels)
+        if min_score is not None:
+            eligible &= cluster_scores > min_score
+        if min_cluster_detect is not None:
+            eligible &= detect >= min_cluster_detect
+
     results = {}
     for cluster, row in z.iterrows():
-        ranked = row.sort_values(ascending=False)
+        if gated:
+            ok = row[eligible.loc[cluster]].sort_values(ascending=False)
+            if ok.empty:
+                results[cluster] = f"Ambiguous (no panel markers detected; nearest: {row.idxmax()})"
+                continue
+            if len(ok) == 1:
+                results[cluster] = ok.index[0] if ok.iloc[0] > 0 else f"Ambiguous (weak: {ok.index[0]})"
+                continue
+            ranked = ok
+        else:
+            ranked = row.sort_values(ascending=False)
         top_label, top_score = ranked.index[0], ranked.iloc[0]
         second_label, second_score = ranked.index[1], ranked.iloc[1]
         confident = (top_score > 0) and (top_score - second_score >= margin)
@@ -232,6 +303,18 @@ def main():
     parser.add_argument("--resolution", default="0.6", help="Which leiden_r<resolution> column to annotate")
     parser.add_argument("--species", default="human", choices=["human", "mouse", "canine"],
                          help="Selects the marker dictionary -- see module docstring for per-species caveats")
+    parser.add_argument("--panel", default="pbmc", choices=["pbmc", "lung_tme"],
+                         help="Marker panel: pbmc (default; blood immune cells) or lung_tme (lung and "
+                              "tumour microenvironment, configs/marker_panels/lung_tme_<species>.csv)")
+    parser.add_argument("--marker-file", default=None,
+                         help="Your own panel: CSV with columns label,gene (overrides --panel)")
+    parser.add_argument("--min-score", type=float, default=None,
+                         help="A cluster's top label must score above this (gene-set score vs background "
+                              "genes). Default: 0 with --panel lung_tme or --marker-file; off with pbmc")
+    parser.add_argument("--min-cluster-detect", type=float, default=None,
+                         help="A label can win a cluster only if its markers are detected, on average, in at "
+                              "least this share of the cluster's cells. Default: 0.1 with --panel lung_tme or "
+                              "--marker-file; off with pbmc. Lower it (e.g. 0.05) for nuclei or FFPE data")
     parser.add_argument("--margin", type=float, default=0.5,
                          help="Minimum z-score gap (in SDs) between top and runner-up label "
                               "to accept a confident assignment; below this, cluster is 'Ambiguous'")
@@ -241,7 +324,24 @@ def main():
     parser.add_argument("--markers-csv", default=None, help="Optional path to write the top-markers-per-cluster table")
     args = parser.parse_args()
 
-    marker_dict = SPECIES_MARKERS[args.species]
+    if args.marker_file:
+        marker_dict = load_marker_file(args.marker_file)
+        source = args.marker_file
+    elif args.panel == "pbmc":
+        marker_dict = SPECIES_MARKERS[args.species]
+        source = f"built-in PBMC markers ({args.species})"
+    else:
+        path = PANEL_DIR / f"{args.panel}_{args.species}.csv"
+        if not path.exists():
+            raise SystemExit(f"No {args.panel} panel for {args.species} ({path}); give --marker-file")
+        marker_dict = load_marker_file(path)
+        source = str(path)
+    tissue = args.panel != "pbmc" or bool(args.marker_file)
+    min_score = args.min_score if args.min_score is not None else (0.0 if tissue else None)
+    min_cluster_detect = args.min_cluster_detect if args.min_cluster_detect is not None else (0.1 if tissue else None)
+    print(f"Markers: {source}: {len(marker_dict)} labels"
+          + (f"; a label must score above {min_score}" if min_score is not None else "")
+          + (f" and be detected in {min_cluster_detect:.0%} of a cluster's cells" if min_cluster_detect is not None else ""))
 
     adata = sc.read_h5ad(args.input)
     groupby = f"leiden_r{float(args.resolution)}"  # '1' and '1.0' both mean the column leiden_r1.0
@@ -251,7 +351,8 @@ def main():
     markers_df = detect_markers(adata, groupby)
     print(markers_df.groupby("group").head(5).to_string(index=False))
 
-    adata, cluster_scores, z, results = annotate_with_confidence(adata, groupby, marker_dict, margin=args.margin)
+    adata, cluster_scores, z, results = annotate_with_confidence(adata, groupby, marker_dict, margin=args.margin,
+                                                                 min_score=min_score, min_cluster_detect=min_cluster_detect)
     print()
     print("Per-cluster z-scored marker-set scores:")
     print(z.round(2).to_string())

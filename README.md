@@ -113,11 +113,13 @@ scripts/          the pipeline (Python; R for CellChat, DESeq2 and Trailmaker co
   02_normalize_pca.py          normalize, highly variable genes, PCA
   02b_harmony_integration.py   batch correction
   03_cluster.py                Leiden clustering at several resolutions, UMAP
-  04b_better_annotation.py     confidence-gated cell-type labels (human, mouse, dog)
+  04b_better_annotation.py     confidence-gated cell-type labels (human, mouse, dog; blood or lung/tumour panel)
   04c_celltypist_annotation.py optional: reference-based labels (CellTypist, human immune)
+  04d_reference_label_transfer.py optional: cluster labels from any labelled atlas (any tissue, orthologs across species)
   05_refine_annotation.py, 05b_apply_label_map.py        optional: per-lineage refinement, doublet flags, curated label maps
   05c_score_gene_programs.py   optional: published gene programs per cell / per sample (T-cell set built in)
   05d_flag_ambient_stress.py   optional: likely ambient genes; flags ambient and stress genes in DE tables
+  05e_infer_cnv.py             optional: expression-inferred copy number per group and per cell (tumour support)
   06_export_for_cellchat.py, 07_cellchat_analysis.R      cell-cell communication
   08_trajectory_paga.py, 09_cellrank_fate_mapping.py     trajectories, fate probabilities
   10_pseudobulk_prep.py, 11_pseudobulk_deseq2.R          differential expression
@@ -131,7 +133,7 @@ pipeline/         SLURM job scripts that chain the steps (page 11)
   split-pipe/     what this pipeline expects from split-pipe's output (no split-pipe code)
   download/       fetch and verify a sequencing core's data release (page 11)
   new_project.sh, check_setup.sh   make a project's folders; check the whole setup (page 2)
-configs/          example label maps for 05b
+configs/          marker panels for 04b (lung/tumour, three species); example label maps for 05b
 envs/             conda environments and their installers (page 2)
 tests/            synthetic test data and the end-to-end test (page 4)
 docs/             the pages above; docs/reference/ for design and validation

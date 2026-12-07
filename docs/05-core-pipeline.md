@@ -254,18 +254,49 @@ wrong answer.
   labels on the UMAP.
 - `top_markers.csv` for each `Ambiguous` cluster: can you name it from its
   top genes? Page 12 and the [exercises](../teaching/exercises.md) cover this.
-- The marker sets are blood-focused. For tissue samples (tumour, stroma,
-  endothelium), extend the marker dictionary in the script first — otherwise
-  those cells can only come out `Ambiguous` or mislabelled.
+- The default marker sets are blood-focused. For tissue, use the lung and tumour
+  panel below, or your own marker file.
 - `marker_plots/marker_detection.csv`: for each marker, the highest share of
   cells detecting it in any cluster. If most of a label's markers are under
   `--min-detect` (default 2%) everywhere, the script warns: that label cannot be
   called from these data, which is common for short transcripts in nuclei and
   FFPE samples. The report does not change any label.
-- Mouse and dog marker sets are not yet validated against real non-human
-  data. On a real mouse lung dataset (2026) the blood-focused sets labelled
-  lung cells as "Platelet" and "HSPC"; label tissue samples by reviewing
-  `top_markers.csv` yourself, or extend the dictionary.
+- On a real mouse lung dataset (2026) the blood-focused sets labelled lung
+  cells as "Platelet" and "HSPC". Do not use the default panel for tissue.
+
+### Tissue: the lung and tumour panel, or your own markers
+
+```bash
+python scripts/04b_better_annotation.py --input $OUT/03_clustered.h5ad --output $OUT/04b_annotated.h5ad \
+  --plot-dir $OUT/marker_plots/ --resolution 0.6 --species mouse --panel lung_tme
+# or your own markers: a CSV with columns label,gene (lines starting with # are skipped)
+python scripts/04b_better_annotation.py ... --marker-file my_markers.csv
+```
+
+`--panel lung_tme` has 24 labels for lung and tumour microenvironment, in human, mouse and dog gene
+names (`configs/marker_panels/lung_tme_<species>.csv`): T, NK, B and plasma cells; monocytes,
+interstitial and alveolar macrophages, dendritic cells, pDCs, neutrophils, mast cells, osteoclasts;
+blood and lymphatic endothelium, fibroblasts, smooth muscle or pericytes; AT1, AT2, club, ciliated,
+basal and mesothelial cells; osteoblastic cells; and a cycling signature.
+
+A tissue panel has many labels that are absent from any one sample, and scores are compared between
+clusters, so an absent label can still "win" a cluster by noise. Two gates stop that (on by default
+with `--panel lung_tme` or `--marker-file`, off for the blood panel): a label can only be given if
+its score is above `--min-score` (0) **and** its markers are detected in at least
+`--min-cluster-detect` (10%) of the cluster's cells, on average. A cluster with no eligible label is
+`Ambiguous (no panel markers detected; nearest: X)`.
+
+**Tested on** (2026, against hand labels made from each cluster's top genes):
+
+| Data | Clusters labelled right | Cells in those clusters | Not right |
+|---|---|---|---|
+| Dog lung metastasis of osteosarcoma, FFPE nuclei, 18 clusters | 16 | 90% | low-count osteoblastic nuclei called Fibroblast (they share collagen genes); osteoclasts `Ambiguous (Neutrophil / Osteoclast)` |
+| Mouse lung with a transplanted osteosarcoma, 17 clusters | 12 | 77% | tumour `Ambiguous (Fibroblast / Osteoblastic)`; neutrophils, alveolar macrophages and club cells `Ambiguous` with the right label as one of the two; one endothelial cluster called lymphatic, which its lymphatic markers (12 to 15% of cells, against 1% elsewhere) and step 04d both support |
+
+Two markers were removed after this test because they are expressed outside their cell type in
+tissue: VCAN (fibroblasts and tumour, not only monocytes) and MSLN (many tumours, not only
+mesothelium). **A tumour cluster has no label of its own in this panel**: it is usually called after
+its lineage (osteoblastic, fibroblast) or left `Ambiguous`. Use step 05e to support a tumour call.
 
 ---
 
@@ -308,6 +339,62 @@ python scripts/04c_celltypist_annotation.py --input $OUT/04c_celltypist.h5ad --o
   --model $PROJECT/references/celltypist/data/models/Immune_All_High.pkl --over-clustering leiden_r0.6 \
   --prefix celltypist_high --plot-dir $OUT/celltypist_plots
 ```
+
+---
+
+## 04d — Labels from a reference atlas (optional, any tissue)
+
+```bash
+python scripts/04d_reference_label_transfer.py --input $OUT/03_clustered.h5ad --output $OUT/04d_ref.h5ad \
+  --reference lung_atlas.h5ad --label-col cell_type --ref-gene-col feature_name --plot-dir $OUT/ref_labels
+# mouse data, human atlas: one-to-one orthologs from MGI
+python scripts/04d_reference_label_transfer.py ... --orthologs HOM_MouseHumanSequence.rpt
+```
+
+Any labelled `.h5ad` with raw counts works as the reference. CELLxGENE downloads keep counts in
+`.raw` and Ensembl IDs as row names: give `--ref-gene-col feature_name --label-col cell_type`.
+
+How it works. Each of your clusters is compared with each reference cell type: average expression
+on the reference's marker genes, each gene centred within its own dataset, Spearman correlation.
+Centring cancels the shift between technologies (a 10x atlas against Parse data, cells against
+nuclei), which moves a gene in every cell of one dataset. A cluster gets its best-matching label,
+with three safeguards:
+
+| Label | When |
+|---|---|
+| `Unassigned` | the best correlation is less than half the median best correlation over your clusters, **or** the label's 30 strongest markers are not high in the cluster (`marker_support` under 0.5). A tumour compared with a healthy-tissue atlas should end up here |
+| `Ambiguous (A / B)` | the two best labels are closer than 3% of the median best correlation (`--min-margin`), as often happens for neighbouring subtypes (CD4 / CD8 T cells, artery / vein endothelium) |
+| the label | otherwise |
+
+Read `ref_labels/clusters_reference_labels.csv` (label, correlation, runner-up, margin,
+`marker_support`) and the heatmap `cluster_label_correlation.pdf`; `agreement_with_04b.csv`
+cross-tabulates with 04b when both have run. Labels are per cluster, so a cluster that mixes two
+cell types gets one label: re-cluster at a finer resolution if a cluster looks mixed.
+
+**Why not a per-cell classifier?** We first trained CellTypist on the atlas. It labelled the atlas's
+own held-out cells well (94% correct), but on Parse data almost every cell came out with confidence 0:
+the 10x-to-Parse shift moves every cell away from what the model learned. CellTypist 1.6.3 also cannot
+train with the scikit-learn in our environment (1.9). 04c (CellTypist's own ready-made models, prediction only) is
+unaffected.
+
+| Use with care | Why |
+|---|---|
+| Another species | all correlations are lower, and a cell type missing from the atlas may not stand out. Check `marker_support` and the runner-up |
+| A healthy atlas has no tumour | tumour clusters should be `Unassigned`; if one gets a label, check it against markers and step 05e |
+| Atlas labels are the atlas's own | fine labels (e.g. "adventitial cell") may be too fine for your data; read the runner-up |
+
+**Tested on** (2026, same hand labels as 04b; public CELLxGENE lung atlases):
+
+| Data and atlas | Clusters labelled right | Cells in those clusters | Tumour |
+|---|---|---|---|
+| Mouse lung + Tabula Muris Senis lung (10x, 28 labels) | 11 of 16, plus 2 `Ambiguous` with the right label as one of the two | 73% | `Unassigned` (correct), as was the low-quality cluster |
+| Dog lung (FFPE nuclei) + Krasnow human lung atlas, upper-case gene matching | 10 of 14 | 83% | 2 of 4 tumour or osteoclast clusters `Unassigned`; 2 given a normal label |
+| Dog lung + Human Lung Cell Atlas core | 11 of 14 | 87% | same |
+
+Wrong in the mouse: one blood-endothelial cluster called bronchial smooth muscle, club cells called
+ciliated, and a CD8 T-cell cluster `Unassigned` (CD8 genes not strong enough). Across species
+the method is right about the same share of normal cells, but it cannot be relied on to leave a tumour
+unlabelled: check `marker_support`, step 04b and step 05e.
 
 ---
 
@@ -407,6 +494,86 @@ python scripts/05d_flag_ambient_stress.py --output-dir $OUT/ambient \
 `de_flagged.csv` gains two columns, `stress_gene` and `possible_ambient`. `de_summary_counts.csv` counts
 the hits left without them. If most hits in a comparison are stress genes, ask whether the groups
 were handled differently before reading it as biology.
+
+---
+
+## 05e — Inferred copy number: is this cluster a tumour? (optional)
+
+Tumour cells often gain or lose whole chromosomes or long pieces of them. Genes in a gained piece are
+then expressed a little higher, so expression along the genome, compared with normal cells, shows the
+change. This step builds that profile for each cell group and each cell. **It is inferred from RNA, not
+measured from DNA:** use it to support or question a tumour label, alongside markers and morphology.
+
+You need:
+
+- cell-type labels (step 04b, 05 or 05b);
+- the GTF of the reference you aligned to (split-pipe keeps it as `genes.gtf` in the reference folder);
+- **reference groups:** cell types you are sure are normal and that form the baseline. Immune and
+  endothelial cells are the usual choice; use several, so no single lineage shapes the baseline;
+- **control groups:** other normal cell types that are *not* in the reference, such as fibroblasts,
+  epithelial cells or smooth muscle. Every cell type differs from immune cells in its own genes, and
+  that can look like copy number. The controls show how large that difference is in your data.
+
+```bash
+python scripts/05e_infer_cnv.py --input $OUT/05_labeled.h5ad --output $OUT/05e_cnv.h5ad \
+  --gene-positions /path/to/split-pipe/reference/genes.gtf \
+  --groupby cell_type --reference-groups "T cell" "Endothelial" "Macrophage" \
+  --control-groups Fibroblast "AT2 cell" --split-col sample --plot-dir $OUT/cnv
+```
+
+Half of the reference cells form the baseline; the other half is held out as a negative control.
+Each chromosome is cut into pieces of about 150 genes (`--segment-genes`), and the median change of
+each piece is taken. A gained piece moves the median of all its genes; a cell type's own expression
+programme moves only some genes and hardly moves the median. `cnv/cnv_group_summary.csv` has, per group:
+
+| Column | Meaning |
+|---|---|
+| `shift` | spread of the piece medians: how far the group's genome-wide pattern is from the baseline |
+| `noise`, `shift_p` | the same measure in pools of held-out cells **with the same total counts** (shallow pools are noisier), and whether the group is above that |
+| `signal` | the shift with that noise removed |
+| `fold_over_controls` | signal divided by the largest control-group signal |
+| `split_r` | is the profile the same in each sample (or scroll, block, mouse) of `--split-col`? |
+
+| `call` | Meaning |
+|---|---|
+| `CNV-like` | above noise, at least `--min-fold` (1.5) times the largest control, and the same across splits |
+| `like control lineages` | above noise but no more than a normal cell type outside the reference: its own expression, not copy number |
+| `inconsistent between splits` | large, but different between samples: check for one odd sample |
+| `no signal` | not distinguishable from the held-out reference cells |
+| `above noise (no control groups)` | without `--control-groups` the step cannot tell copy number from a lineage's own expression |
+
+Each cell then gets `cnv_score`: how much of the `CNV-like` groups' profile it carries, using the
+groups' cells **from the other splits** only (so a cell never scores against itself). About 1 means
+as much as a typical cell of those groups; about 0 means none. `cnv_high` marks cells above the 95th
+percentile of held-out reference cells, so about 5% of normal cells are `cnv_high` by construction.
+`cnv_corr` is the plain correlation, which ignores strength; a high `cnv_corr` with a low `cnv_score`
+means the cell's pattern resembles the tumour's in shape only. Per group: `cnv_cell_scores_by_group.csv`.
+Use `--consensus-groups` to choose the groups for the cell score yourself.
+
+| Use with care | Why |
+|---|---|
+| Choose controls honestly | controls must be cell types you know are normal; a control that is itself tumour hides the signal |
+| Tumours without copy-number change look normal here | some tumours (and some mouse models) have few large changes; "no signal" does not mean "not tumour" |
+| Cells or nuclei with few counts score lower | read `cnv_score` next to `median_counts`; the log prints how much the score follows depth in normal cells |
+| `cnv_high` cells outside the tumour clusters | can be tumour cells in the wrong cluster, doublets with tumour cells, or macrophages that took up tumour RNA. Check markers and doublet scores |
+| Samples from one patient are not independent | consistency across scrolls of one dog supports a call; it is not replication |
+
+Numbered chromosomes and X are used; Y, mitochondrial and unplaced contigs are dropped
+(`--chromosomes` to change). Genes are matched on gene ID when `adata.var` has `gene_id` or `gene_ids`
+(the step 00 loader keeps `gene_id`), otherwise on gene name. A CSV with `gene,chrom,start` also works
+in place of a GTF. The figure shows each group's profile as a 101-gene running mean (`--window`).
+
+**Tested on** (2026, two real datasets with hand-labelled tumour clusters):
+
+| Data | Tumour groups | Normal groups |
+|---|---|---|
+| Dog osteosarcoma lung metastasis, FFPE nuclei, 4 scrolls; reference immune + endothelial; controls fibroblast, pericyte, smooth muscle, AT1, AT2 | all three osteoblastic groups `CNV-like`, 2.1 to 3.1 times the largest control; same profile in all scrolls (split_r 0.79 to 0.94); median `cnv_score` 1.2 in the two main groups, 0.5 in the low-count one; 85 to 100% of nuclei `cnv_high` | osteoclasts and unresolved stromal cells `like control lineages`; every normal group 0 to 24% `cnv_high` (held-out reference 5%) |
+| Mouse lung with a transplanted osteosarcoma line (8 samples); reference T, B, endothelial clusters; controls fibroblast, smooth muscle, club, two macrophage clusters | the tumour cluster is the only `CNV-like` group (2.2 times the largest control); median `cnv_score` 1.0; 80% `cnv_high` | every other cluster 0 to 4% `cnv_high` |
+
+The first version tested whether profiles were segmental against held-out reference cells only. On
+the dog nuclei it called neither tumour, because chromosomes there have about 90 usable genes, and
+normal lineages differ from immune cells in a chromosome-wide way of their own. Hence the control
+groups.
 
 ---
 

@@ -1,0 +1,115 @@
+label,gene
+T cell,CD3E
+T cell,CD3D
+T cell,CD3G
+T cell,CD2
+T cell,CD247
+T cell,ITK
+NK cell,NKG7
+NK cell,GNLY
+NK cell,KLRD1
+NK cell,KLRF1
+NK cell,NCR1
+B cell,MS4A1
+B cell,CD79A
+B cell,CD79B
+B cell,CD19
+B cell,PAX5
+B cell,BANK1
+Plasma cell,MZB1
+Plasma cell,JCHAIN
+Plasma cell,SDC1
+Plasma cell,TNFRSF17
+Plasma cell,XBP1
+Monocyte,CD14
+Monocyte,LYZ
+Monocyte,S100A8
+Monocyte,S100A9
+Monocyte,S100A12
+Interstitial macrophage,C1QA
+Interstitial macrophage,C1QB
+Interstitial macrophage,C1QC
+Interstitial macrophage,MRC1
+Interstitial macrophage,CD163
+Interstitial macrophage,F13A1
+Alveolar macrophage,MARCO
+Alveolar macrophage,PPARG
+Alveolar macrophage,FABP4
+Alveolar macrophage,INHBA
+Alveolar macrophage,MSR1
+Dendritic cell,XCR1
+Dendritic cell,CLEC10A
+Dendritic cell,FLT3
+Dendritic cell,CCR7
+pDC,IL3RA
+pDC,PLD4
+Neutrophil,CSF3R
+Neutrophil,CXCR2
+Neutrophil,S100A12
+Neutrophil,MMP9
+Mast cell,CPA3
+Mast cell,KIT
+Mast cell,MS4A2
+Mast cell,HDC
+Osteoclast,CTSK
+Osteoclast,ACP5
+Osteoclast,ATP6V0D2
+Osteoclast,DCSTAMP
+Osteoclast,TNFRSF11A
+Osteoclast,SIGLEC15
+Endothelial,PECAM1
+Endothelial,VWF
+Endothelial,CDH5
+Endothelial,CLDN5
+Endothelial,FLT1
+Endothelial,EMCN
+Lymphatic endothelial,PROX1
+Lymphatic endothelial,CCL21
+Lymphatic endothelial,MMRN1
+Lymphatic endothelial,RELN
+Fibroblast,COL1A1
+Fibroblast,COL1A2
+Fibroblast,DCN
+Fibroblast,LUM
+Fibroblast,PDGFRA
+Fibroblast,COL3A1
+Smooth muscle or pericyte,ACTA2
+Smooth muscle or pericyte,MYH11
+Smooth muscle or pericyte,PDGFRB
+Smooth muscle or pericyte,RGS5
+Smooth muscle or pericyte,DES
+Smooth muscle or pericyte,CNN1
+AT1,AGER
+AT1,RTKN2
+AT1,CLIC5
+AT2,SFTPC
+AT2,SFTPB
+AT2,SFTPD
+AT2,LAMP3
+AT2,NAPSA
+AT2,ABCA3
+Club or secretory,SCGB3A2
+Club or secretory,BPIFB1
+Club or secretory,BPIFA1
+Club or secretory,CYP2F1
+Ciliated,FOXJ1
+Ciliated,RSPH1
+Ciliated,CCDC153
+Ciliated,DNAH5
+Ciliated,CDHR3
+Basal,TP63
+Basal,KRT14
+Mesothelial,UPK3B
+Mesothelial,WT1
+Mesothelial,CALB2
+Mesothelial,PRG4
+Osteoblastic,RUNX2
+Osteoblastic,SPP1
+Osteoblastic,IBSP
+Osteoblastic,ALPL
+Osteoblastic,SATB2
+Osteoblastic,PHEX
+Cycling,MKI67
+Cycling,TOP2A
+Cycling,CENPF
+Cycling,NUSAP1

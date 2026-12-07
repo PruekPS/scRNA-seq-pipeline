@@ -1,0 +1,123 @@
+label,gene
+T cell,Cd3e
+T cell,Cd3d
+T cell,Cd3g
+T cell,Cd2
+T cell,Cd247
+T cell,Itk
+NK cell,Nkg7
+NK cell,Gzma
+NK cell,Klrd1
+NK cell,Ncr1
+NK cell,Klrb1c
+B cell,Ms4a1
+B cell,Cd79a
+B cell,Cd79b
+B cell,Cd19
+B cell,Pax5
+B cell,Bank1
+Plasma cell,Jchain
+Plasma cell,Mzb1
+Plasma cell,Sdc1
+Plasma cell,Tnfrsf17
+Plasma cell,Xbp1
+Monocyte,Cd14
+Monocyte,Lyz2
+Monocyte,Ly6c2
+Monocyte,Ccr2
+Monocyte,Plac8
+Interstitial macrophage,C1qa
+Interstitial macrophage,C1qb
+Interstitial macrophage,C1qc
+Interstitial macrophage,Mrc1
+Interstitial macrophage,Cd163
+Interstitial macrophage,Lyve1
+Alveolar macrophage,Siglecf
+Alveolar macrophage,Chil3
+Alveolar macrophage,Ear2
+Alveolar macrophage,Krt79
+Alveolar macrophage,Marco
+Alveolar macrophage,Pparg
+Dendritic cell,Xcr1
+Dendritic cell,Clec9a
+Dendritic cell,Flt3
+Dendritic cell,Cd209a
+Dendritic cell,Ccr7
+pDC,Siglech
+pDC,Bst2
+pDC,Ccr9
+Neutrophil,S100a8
+Neutrophil,S100a9
+Neutrophil,Retnlg
+Neutrophil,Csf3r
+Neutrophil,Cxcr2
+Neutrophil,Ly6g
+Mast cell,Cpa3
+Mast cell,Mcpt4
+Mast cell,Kit
+Mast cell,Ms4a2
+Mast cell,Hdc
+Osteoclast,Ctsk
+Osteoclast,Acp5
+Osteoclast,Atp6v0d2
+Osteoclast,Dcstamp
+Osteoclast,Tnfrsf11a
+Osteoclast,Ocstamp
+Endothelial,Pecam1
+Endothelial,Cdh5
+Endothelial,Cldn5
+Endothelial,Emcn
+Endothelial,Flt1
+Endothelial,Kdr
+Lymphatic endothelial,Prox1
+Lymphatic endothelial,Ccl21a
+Lymphatic endothelial,Mmrn1
+Lymphatic endothelial,Reln
+Fibroblast,Col1a1
+Fibroblast,Col1a2
+Fibroblast,Dcn
+Fibroblast,Pdgfra
+Fibroblast,Lum
+Fibroblast,Col3a1
+Smooth muscle or pericyte,Acta2
+Smooth muscle or pericyte,Myh11
+Smooth muscle or pericyte,Pdgfrb
+Smooth muscle or pericyte,Rgs5
+Smooth muscle or pericyte,Des
+Smooth muscle or pericyte,Tagln
+AT1,Ager
+AT1,Rtkn2
+AT1,Clic5
+AT1,Emp2
+AT2,Sftpc
+AT2,Sftpb
+AT2,Sftpa1
+AT2,Lamp3
+AT2,Napsa
+AT2,Abca3
+Club or secretory,Scgb1a1
+Club or secretory,Scgb3a2
+Club or secretory,Cyp2f2
+Ciliated,Foxj1
+Ciliated,Rsph1
+Ciliated,Ccdc153
+Ciliated,Dnah5
+Basal,Krt5
+Basal,Trp63
+Basal,Krt15
+Basal,Krt14
+Mesothelial,Lrrn4
+Mesothelial,Upk3b
+Mesothelial,Wt1
+Mesothelial,Calb2
+Osteoblastic,Runx2
+Osteoblastic,Sp7
+Osteoblastic,Spp1
+Osteoblastic,Ibsp
+Osteoblastic,Alpl
+Osteoblastic,Bglap
+Osteoblastic,Satb2
+Cycling,Mki67
+Cycling,Top2a
+Cycling,Cenpf
+Cycling,Nusap1

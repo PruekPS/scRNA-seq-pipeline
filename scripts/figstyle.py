@@ -136,8 +136,10 @@ def marker_dotplot(adata, markers, groupby, path, legend):
     present = {k: [g for g in v if g in adata.raw.var_names] for k, v in markers.items()}
     present = {k: v for k, v in present.items() if v}
     n_groups = adata.obs[groupby].nunique()
+    n_genes = sum(len(v) for v in present.values())
+    width = max(DOUBLE, 60 + 2.6 * n_genes)   # wider than a page only for large panels, so labels stay legible
     dp = sc.pl.dotplot(adata, present, groupby=groupby, use_raw=True, show=False, return_fig=True, dot_max=1.0,
-                       figsize=(DOUBLE * MM, (30 + 4.5 * n_groups) * MM))
+                       figsize=(width * MM, (30 + 4.5 * n_groups) * MM))
     dp.style(dot_edge_lw=0.2).legend(width=0.8)
     dp.make_figure()
     fig = plt.gcf()
