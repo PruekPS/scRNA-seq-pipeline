@@ -102,6 +102,11 @@ workers before asking for more memory.
 | step 05e: every group is `above noise (no control groups)` | no `--control-groups` given | add normal cell types that are not in the reference, e.g. fibroblasts (page 5) |
 | step 05e calls a normal cell type `like control lineages` | its own expression differs from the reference cells as much as the controls do | expected; only `CNV-like` suggests copy-number change (page 5) |
 | step 05e: `WARNING: only N chromosome pieces` | few well-expressed genes (shallow nuclei, many small chromosomes) | lower `--segment-genes`, e.g. 75, or `--min-ref-cp` (page 5) |
+| step 13b: `Too few clones to compare` | the focal samples hold fewer than 3 expanded or 3 singleton clones of the chosen cell types | check `--focal-samples` and `--cell-types` against the counts in step 13; join samples from one time point (page 10) |
+| step 13b: `V genes not in tcrdist3's database` | a V gene spelled in a way the converter does not know, or a pseudogene | clones with these genes are left out; if many, report the spelling so it can be added (page 10) |
+| step 13b: `libstdc++` or `GLIBCXX` error on import | the job uses the system C++ library instead of the environment's | run through `pipeline/run_tcr_specificity.slurm`, which sets `LD_LIBRARY_PATH` (page 10) |
+| step 13b: `would need a N x N distance matrix` | too many clones for memory | narrow `--cell-types` (e.g. CD8 only) or `--pool-samples`; or raise `--max-clones` with more memory, about 0.55 GB × (clones / 1,000)² (page 10) |
+| `envs/install_tcrdist.sh` or another installer: `Bus error (core dumped)` while collecting package metadata | conda's default solver (libmamba) crashed | the installers use `--solver classic`; for your own installs add the same option |
 
 ---
 

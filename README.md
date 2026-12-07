@@ -126,6 +126,7 @@ scripts/          the pipeline (Python; R for CellChat, DESeq2 and Trailmaker co
   14a_fetch_collectri.py, 14_tf_activity_ulm.py          optional: transcription-factor activity, human or mouse (page 9)
   15_gsea_preranked.py         optional: preranked GSEA on the DE results (page 9)
   12_tcr_attach.py, 13_tcr_analysis.py                   T-cell receptor clonotypes
+  13b_tcr_specificity.py, 13c_gliph2.R                   optional: do expanded clones share a specificity (TCRdist3, GLIPH2)
   18_wt_cdr3.py                                          optional: CDR3s from WT reads, no TCR library
   16_atlas_figure.py, 17_group_figure.py                 publication figures (page 13)
   figstyle.py, figstyle.R      the shared Nature figure style; not steps, used by the others

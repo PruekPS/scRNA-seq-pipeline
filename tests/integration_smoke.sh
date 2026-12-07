@@ -91,7 +91,7 @@ fi
 [ ! -e "${R}/12_should_not_exist.h5ad" ] && echo "OK: mis-ordered TCR refused, nothing written"
 
 step "13 TCR analysis"
-python scripts/13_tcr_analysis.py --input "${R}/12_tcr.h5ad" --output-dir "${R}/13_tcr" --group-col patient
+python scripts/13_tcr_analysis.py --input "${R}/12_tcr.h5ad" --output-dir "${R}/13_tcr" --group-col patient --cell-table
 
 step "10/11 pseudobulk DE, paired by patient"
 python scripts/10_pseudobulk_prep.py --input "${R}/04b_annotated.h5ad" --output-dir "${R}/pseudobulk" \

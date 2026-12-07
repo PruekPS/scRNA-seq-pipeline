@@ -146,6 +146,24 @@ def top_clones(adata: ad.AnnData, tcr: pd.DataFrame, sample_col: str, ann_col: s
     return pd.DataFrame(rows), (pd.DataFrame(comp).T.fillna(0) if comp else pd.DataFrame())
 
 
+def write_cell_table(adata: ad.AnnData, tcr: pd.DataFrame, sample_col: str, group_col: str | None,
+                     ann_col: str | None, path: pathlib.Path) -> None:
+    """One row per cell in the clonotype analysis: the input of 13b_tcr_specificity.py."""
+    chains = ir.get.airr(adata, ["junction_aa", "v_call", "j_call"], ["VJ_1", "VDJ_1"]).reindex(tcr.index)
+    table = pd.DataFrame({"cell_id": tcr.index, "sample": tcr[sample_col].astype(str).values,
+                          "clone_id": tcr["clone_id"].values, "chain_pairing": tcr["chain_pairing"].astype(str).values})
+    if group_col:
+        table["group"] = tcr[group_col].astype(str).values
+    if ann_col:
+        table["cell_type"] = tcr[ann_col].astype(str).values
+    for prefix, chain in (("TRA", "VJ_1"), ("TRB", "VDJ_1")):
+        table[f"{prefix}_v"] = chains[f"{chain}_v_call"].values
+        table[f"{prefix}_j"] = chains[f"{chain}_j_call"].values
+        table[f"{prefix}_cdr3"] = chains[f"{chain}_junction_aa"].values
+    table.to_csv(path, index=False)
+    print(f"  cell table: {len(table):,} cells -> {path.name} (input for 13b_tcr_specificity.py)")
+
+
 def heatmap(df: pd.DataFrame, label: str, path: pathlib.Path, fmt: str = "{:.2f}", cmap: str = figstyle.SEQUENTIAL):
     if df.empty:
         return
@@ -186,6 +204,9 @@ def main():
     p.add_argument("--embedding", default="X_umap")
     p.add_argument("--include-orphans", action="store_true")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--cell-table", action="store_true",
+                   help="also write tcr_cells.csv: one row per cell used, with sample, group, annotation, clone_id and "
+                        "the primary alpha and beta V, J and CDR3. Input for 13b_tcr_specificity.py")
     args = p.parse_args()
 
     out = pathlib.Path(args.output_dir)
@@ -252,6 +273,9 @@ def main():
     n_public = int(long["public"].sum()) if "public" in long.columns and len(long) else 0
     print(f"  sharing: {len(long):,} clonotypes in >= 2 samples"
           + (f"; {n_public} seen in >= 2 '{args.group_col}' levels (public)" if args.group_col else ""))
+
+    if args.cell_table:
+        write_cell_table(adata, tcr, args.sample_col, args.group_col, ann_col, out / "tcr_cells.csv")
 
     # 3. phenotype of expanded clones
     summary = {"n_cells_used": int(len(tcr)), "rarefied_to": rarefy_to,

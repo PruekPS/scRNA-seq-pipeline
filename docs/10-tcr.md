@@ -114,6 +114,106 @@ patients as replicates — the same reasoning as pseudobulk (page 9).
 
 ---
 
+## Optional: do the expanded clones share a specificity? (steps 13b, 13c)
+
+T cells that recognise the same antigen often carry similar receptors: the same V genes, and CDR3s
+that differ at one or two positions. Step 13b asks whether the **expanded** clones of the samples
+you choose are closer to one another in sequence than the **singletons** are. If they are, part of
+the expansion may be a response to one shared antigen. Step 13c adds GLIPH2 ([Huang et al. 2020](https://doi.org/10.1038/s41587-020-0505-4)), a second,
+motif-based way of grouping receptors.
+
+**Set up once.** Both run in their own environments, because tcrdist3 needs an older pandas than
+`scrna` has. Submit the installers as jobs (never on the login node):
+
+```bash
+sbatch --account=<GROUP> --qos=<QOS> --cpus-per-task=2 --mem=16gb --time=01:30:00 \
+  --output=tcrdist-install-%j.out --wrap="bash envs/install_tcrdist.sh"
+# only if you want GLIPH2 (it clones turboGliph from Bioconductor's git):
+sbatch --account=<GROUP> --qos=<QOS> --cpus-per-task=2 --mem=16gb --time=02:00:00 \
+  --output=gliph2-install-%j.out --wrap="bash envs/install_gliph2.sh /path/to/software/turboGliph"
+```
+
+**Run it.** Step 13 writes the input when you add `--cell-table` (with `pipeline/run_tcr.slurm`:
+`TCR_ANALYSIS_EXTRA="--cell-table"`). Then:
+
+```bash
+sbatch --account=<GROUP> --qos=<QOS> --output=tcr-spec-%j.out pipeline/run_tcr_specificity.slurm \
+  $OUT/tcr_results/tcr_cells.csv $OUT/tcr_specificity --organism human \
+  --cell-types "CD8 naive" "CD8 memory" "CD8 effector" --exclude-labels "CD8 naive" \
+  --focal-samples patient1_week6
+conda run -n scrna-gliph2 Rscript scripts/13c_gliph2.R \
+  --input $OUT/tcr_specificity/gliph2_input.csv --output-dir $OUT/tcr_specificity/gliph2 --cores 4
+```
+
+**The sets of clones.** Each clone counts once, whatever its size.
+
+| Set | Definition | Option |
+|---|---|---|
+| Expanded (E) | at least 2 cells in one of the focal samples | `--focal-samples`, `--expanded-min-size` |
+| Singleton (S) | exactly 1 cell in the focal samples, not of an excluded type | `--exclude-labels` |
+| Pool | at least one non-excluded cell in the pool samples (default: all) | `--pool-samples` |
+
+Only cells of `--cell-types` count (all cells if you leave it out). Keep CD8 and CD4 apart: they see
+different HLA classes. Exclude naive cells from the singletons: a naive cell has not met its
+antigen, so it is not a fair comparison for an expanded clone.
+
+**Distance.** TCRdist ([Dash et al. 2017](https://doi.org/10.1038/nature22383); tcrdist3,
+[Mayer-Blackwell et al. 2021](https://doi.org/10.7554/eLife.68605)): mismatches in the CDR1, CDR2
+and CDR2.5 loops (taken from the V gene) plus the CDR3 weighted three times. A beta distance of 24 or
+less is about one or two similar CDR3 substitutions with the same V gene. **Siblings** never count as
+neighbours: clones that share an identical CDR3 in either chain. In Parse data these are mostly one
+T-cell family read with two different alpha chains.
+
+**The tests.** Fix the primary test before you look (the default is beta TCRdist ≤ 24, `--radius`).
+
+| Test | What it compares | Files |
+|---|---|---|
+| 1. Convergence (primary) | fraction of E clones with another E clone within the radius, against shuffling the E/S labels; also shuffled within TRBV gene, so V-gene usage alone cannot produce a result; repeated over radii for beta, alpha and both chains | `convergence_radius_curve.csv` (`primary` row) |
+| 2. Background enrichment | per unique beta chain, neighbours in the pool against the number expected from an OLGA pre-selection repertoire ([Sethna et al. 2019](https://doi.org/10.1093/bioinformatics/btz035)); E vs S | `background_enrichment_by_beta.csv`, `background_enrichment_summary.csv` |
+| 3. Alpha V agreement | of beta-neighbour pairs, the fraction that also share the alpha V gene, against random pairs with the same TRBV. The alpha chain plays no part in the beta distance, so this is independent support | `alpha_V_agreement.csv` |
+| 4. Groups | clusters of clones joined by beta neighbours, with members, cell types and samples | `clusters_beta24.csv`, `edges_beta24.csv` |
+| 5. Known specificities (optional) | beta neighbours in a VDJdb export you download yourself (`--reference-db vdjdb.slim.txt`, `--reference-mhc-class MHCI`) | `reference_neighbours.csv` |
+| 13c. GLIPH2 (optional) | E vs S membership in significant GLIPH2 groups (Fisher p < 0.05, ≥ 3 unique CDR3b) | `gliph2/gliph2_summary.csv`, `gliph2_group_members.csv` |
+
+`Fig_tcr_specificity` shows tests 1–3. `run_info.json` holds the counts, options and versions.
+
+**Reading the results.**
+
+- **A negative primary test** means the expansion as a whole is not one convergent response. It does not
+  rule out a few convergent families: look at tests 2–4.
+- **Background enrichment is fragile at small radii.** At radius 12 most enriched beta chains have a single
+  neighbour, and their corrected q-values sit near 0.05. Counting a neighbour's dual-alpha siblings as extra
+  neighbours, or drawing another OLGA sample, can move them across the line. 13b counts neighbours as
+  unique beta chains, which is the conservative choice. Report the pre-set radius, and treat other radii
+  as description.
+- **Alpha V agreement is the strongest support.** Beta neighbours that also share TRAV far above
+  random are likely real families with one specificity.
+- **VDJdb neighbours are common for any public-like beta chain.** Compare E with S, never E alone.
+  A hit names an antigen only when the CDR3 is very close (beta distance ≤ 12) *and* the epitope fits
+  the HLA type.
+- **The unit is the clone, not the patient.** With one patient, results describe that patient.
+- **GLIPH2's bundled reference is human.** For mouse, pass `--refdb` with a mouse naive repertoire
+  (columns `CDR3b`, `TRBV`), or use only step 13b.
+
+**Parse V-gene names.** IMGT and tcrdist3 write `TRAV14/DV4` and `TRAV14D-3/DV8`. Parse writes
+`TRAV14DV4` (human), and `TRAV14D-3-DV8` or `TRAV12-1_1` (mouse, some names with a `_1` or `_2` suffix). 13b
+converts all of these. Without the conversion, every clone with one of these genes is dropped silently:
+on one mouse lung data set, 158 of 1,104 clones. The log lists any V gene that is still unknown.
+
+**Tested on.**
+
+| Data | Clones | What was checked | Result |
+|---|---|---|---|
+| Synthetic (`tests/synthetic_tcr_specificity.py`) | about 370 per species | planted families found by every test; random expansion and sibling pairs not; Parse spellings; errors | 13/13 checks |
+| Human blood, one patient, CD8 T cells, Parse WT + TCR | 697 (112 E, 285 S) | the same question answered earlier by a separate hand-written analysis | primary P = 0.35 (earlier 0.34), within TRBV 0.23 (0.24); alpha V agreement 34%, 48%, 55% (identical); VDJdb neighbours 40% vs 40% (identical); GLIPH2 7/105 vs 7/263 (identical). Background enrichment at radius 12: 4/106 vs 4/263, against 13/106 vs 10/263 earlier, which had counted neighbours' sibling clones (see above). 1.5 min, 4 CPUs |
+| Mouse lung T cells, Parse WT + TCR, all samples | 5,404 | runs at this size; mouse gene names | 0 clones dropped (158 before the mouse spellings were added); 5 min, 4 CPUs, 16 GB |
+
+**Memory.** It grows with the square of the number of clones: about 0.55 GB × (clones / 1,000)²,
+measured at 16 GB for 5,400 clones. 48 GB covers about 9,000 clones (`--max-clones`, default 9000).
+Above that, narrow `--cell-types` (CD8 only) or `--pool-samples`.
+
+---
+
 ## Optional: CDR3s from WT reads alone, when there is no TCR library
 
 Use this only when no Evercode TCR library exists, for example for an archived

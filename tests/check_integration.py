@@ -94,6 +94,14 @@ exp = pd.read_csv(R / "13_tcr" / "expanded_by_celltype_pooled.csv", index_col=0)
 top = exp.idxmax()
 check("13 expansion concentrated in CD8 T cells", "CD8" in top, f"top: {top} ({exp.max():.1%})")
 
+cells13 = pd.read_csv(R / "13_tcr" / "tcr_cells.csv", dtype=str).set_index("cell_id").join(truth[["true_clone"]], how="left")
+e0 = cells13[cells13["true_clone"] == "EXP0"]
+check("13 --cell-table: one row per cell used, chains filled, a planted clone has one beta CDR3",
+      len(cells13) == int(t["clone_size_in_sample"].notna().sum())
+      and cells13[["TRA_cdr3", "TRB_cdr3", "TRB_v"]].notna().all().all() and len(e0) > 1 and e0["TRB_cdr3"].nunique() == 1
+      and {"sample", "group", "cell_type", "clone_id"} <= set(cells13.columns),
+      f"{len(cells13):,} rows; EXP0 {len(e0)} cells")
+
 # 10/11: paired DE recovers planted genes without false hits
 de = pd.read_csv(R / "de" / "de_all_celltypes_combined.csv")
 sig = de[(de["padj"] < 0.05) & (de["log2FoldChange"].abs() > 1)]
