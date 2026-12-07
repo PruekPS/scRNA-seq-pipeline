@@ -431,7 +431,7 @@ Outputs:
 
 | File | What |
 |---|---|
-| `mixed_subclusters.csv` | the flagged subclusters: size, share of the cluster, best and second label, best own-lineage label, median counts |
+| `mixed_subclusters.csv` | the flagged subclusters: size, share of the cluster, best and second label, best own-lineage label, median counts of the subcluster and of the rest of its cluster, `low_rna` |
 | `subcluster_scores.csv` | every subcluster checked, flagged or not, so you can see how close the others came |
 | `mixed_clusters.csv` | one row per cluster with a note, e.g. `subcluster 9.1 (37 cells, 27%) scores as B cell / Dendritic cell` |
 | the `.h5ad` | obs `subcluster` and `mixed_subcluster`; with `--overrides`, `cell_type_reviewed` |
@@ -445,9 +445,10 @@ built-in table or your map is its own lineage.
 
 | Use with care | Why |
 |---|---|
-| A flag is a prompt, not a verdict | read the subcluster's own top genes and doublet scores before relabelling. A flag can also mark a low-RNA group whose scores come from ambient transcripts: check `median_counts` |
+| A flag is a prompt, not a verdict | read the subcluster's own top genes and doublet scores before relabelling. A flag can also mark a low-RNA group whose scores come from ambient transcripts. When a flagged subcluster has under half the median counts of the rest of its cluster, the note adds `low RNA: may be ambient signal` |
 | The defaults come from one sample | tuned on one dog's FFPE nuclei (about 2,500 nuclei). `--margin` is in raw score units, so it depends on the panel and the data: read `subcluster_scores.csv` before trusting a flag or its absence |
 | A wrong panel label can still be "another lineage" | in that dog, the panel's `B cell` label also scored high in macrophages and dendritic cells, through BANK1, which they also express. The flagged DCs scored as "B cell / Dendritic cell" |
+| Per-cell ambient estimates mislead here | decontX compares each cell with its own cluster, so a real minority cell type inside a cluster also looks ambient-heavy (in the dog, the true DC subcluster read 19% against 2% for the rest). 04e uses counts for the low-RNA note, not decontX |
 | The flag says which lineage, not which cell type | the best label is a pointer; the subcluster's own markers decide the name |
 
 **Tested on** a planted mouse-like dataset (`tests/synthetic_mixed_clusters.py`): a T-cell cluster

@@ -9,7 +9,7 @@ cluster on purpose, the way Leiden can merge a small group into a larger neighbo
 
 Checks: 04b labels the mixed cluster "T cell" (so the mix is hidden); 04e flags exactly one subcluster,
 inside the T-cell cluster, made of the planted DCs and scoring best as Dendritic cell; the clean clusters
-get no flag; cell_type_v2 is unchanged; an overrides file relabels the flagged subcluster and a
+get no flag; the planted DCs (normal RNA) are not marked low RNA, and are when their counts are cut to a quarter; cell_type_v2 is unchanged; an overrides file relabels the flagged subcluster and a
 subcluster row wins over its cluster's row; an unknown subcluster in the overrides file and an input
 without 04b scores both stop with a clear message.
 
@@ -115,6 +115,8 @@ def main():
         check("obs mixed_subcluster marks the same cells",
               a.obs["mixed_subcluster"].sum() == len(members), f"{int(a.obs['mixed_subcluster'].sum())} cells")
         check("cluster note names the subcluster", s in notes["0"], notes["0"])
+        check("planted DCs (normal RNA) not marked low RNA", not fl["low_rna"].iat[0] and "low RNA" not in notes["0"],
+              f"median {fl['median_counts'].iat[0]:.0f} vs rest {fl['median_counts_rest'].iat[0]:.0f}")
     clean = allsub[allsub["cluster"].isin(["1", "2", "3"])]
     check("clean clusters checked and not flagged", len(clean) > 0 and not clean["flagged"].any(),
           f"{len(clean)} subclusters checked in clusters 1-3")
@@ -136,6 +138,20 @@ def main():
             ok = (rv[in_s] == "Dendritic cell").all() and (rv[in0 & ~in_s] == "T cell (reviewed)").all() \
                 and (rv[~in0] == b.obs.loc[~in0, "cell_type_v2"].astype(str)).all()
         check("subcluster override wins over its cluster's row", ok, r.stdout.strip().splitlines()[0] if r.stdout else r.stderr[-300:])
+
+    # planted low-RNA case: the same DCs, with a quarter of their transcripts, must get the low-RNA note
+    low = a4b.copy()
+    dc0 = (low.obs["truth"] == "Dendritic cell") & (low.obs["leiden_r0.6"].astype(str) == "0")
+    low.obs.loc[dc0, "total_counts"] = low.obs.loc[dc0, "total_counts"] / 4
+    low.write_h5ad(out / "annotated_lowrna.h5ad")
+    r = run(S04E, "--input", out / "annotated_lowrna.h5ad", "--output", out / "lowrna.h5ad", "--output-dir",
+            out / "check_lowrna")
+    ok = r.returncode == 0
+    if ok:
+        fl2 = pd.read_csv(out / "check_lowrna" / "mixed_subclusters.csv", dtype={"cluster": str})
+        n2 = pd.read_csv(out / "check_lowrna" / "mixed_clusters.csv", dtype={"cluster": str}).set_index("cluster")["mixed_note"]
+        ok = len(fl2) == 1 and bool(fl2["low_rna"].iat[0]) and "low RNA: may be ambient signal" in n2["0"]
+    check("low-RNA subcluster gets the ambient caution", ok, n2["0"] if r.returncode == 0 else r.stderr[-300:])
 
     pd.DataFrame({"cluster": ["0.99"], "label": ["X"]}).to_csv(out / "bad_overrides.csv", index=False)
     r = run(S04E, "--input", out / "annotated.h5ad", "--output", out / "bad.h5ad", "--output-dir", out / "bad",

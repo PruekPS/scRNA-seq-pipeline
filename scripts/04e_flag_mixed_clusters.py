@@ -26,8 +26,11 @@ neighbour graph from step 03):
      cell_type_v2 itself is never changed.
 
 A flag is a prompt to look, not a verdict. Check the flagged subcluster's own markers (and doublet
-scores) before relabelling: a flag can also mark an ambient-heavy low-RNA group whose second-best
-score comes from a few soup transcripts.
+scores) before relabelling: a flag can also mark an ambient-heavy low-RNA group whose scores come
+from a few soup transcripts. A flagged subcluster whose median total_counts is under half that of
+the rest of its cluster is marked 'low RNA: may be ambient signal' (low_rna column). This uses
+counts, not per-cell ambient estimates such as decontX: decontX compares each cell with its own
+cluster, so a real minority cell type inside a cluster also looks ambient-heavy.
 
 The defaults were tuned on one dog's FFPE nuclei (2,470 nuclei; synthetic 4-dog test). Scores are
 04b's raw score_genes values, so --margin depends on the panel and data: check
@@ -71,7 +74,7 @@ LINEAGE = {
 COMPATIBLE = {"Tumor-like": {"Stromal", "Unresolved"}, "Unresolved": {"Tumor-like", "Stromal"}}
 FLAG_COLS = ["cluster", "subcluster", "cells", "pct_of_cluster", "cluster_label", "cluster_lineage", "best_label",
              "best_score", "second_label", "second_score", "best_own_lineage_label", "best_own_lineage_score",
-             "median_counts", "flagged"]
+             "median_counts", "median_counts_rest", "low_rna", "flagged"]
 
 
 def cluster_labels(label):
@@ -141,17 +144,22 @@ def check_clusters(A, groupby, lineage, compatible, ignore, min_cluster, min_sub
             l1, l2 = lin(mu.index[0]), lin(mu.index[1])
             gap = mu.iat[0] - (own_best if np.isfinite(own_best) else 0.0)
             flagged = l1 not in ok_lin and l2 not in ok_lin and gap >= margin
+            rest = A.obs[m].loc[~A.obs[m].index.isin(d.index)]
+            med = float(np.median(d["total_counts"])) if "total_counts" in d else np.nan
+            med_rest = float(np.median(rest["total_counts"])) if "total_counts" in rest and len(rest) else np.nan
             rows.append({"cluster": c, "subcluster": s, "cells": len(d), "pct_of_cluster": round(100 * len(d) / m.sum(), 1),
                          "cluster_label": clabel, "cluster_lineage": " / ".join(sorted(own_lin)),
                          "best_label": mu.index[0], "best_score": round(float(mu.iat[0]), 3),
                          "second_label": mu.index[1], "second_score": round(float(mu.iat[1]), 3),
                          "best_own_lineage_label": own.index[0] if len(own) else "",
                          "best_own_lineage_score": round(own_best, 3) if np.isfinite(own_best) else np.nan,
-                         "median_counts": float(np.median(d["total_counts"])) if "total_counts" in d else np.nan,
+                         "median_counts": med, "median_counts_rest": med_rest,
+                         "low_rna": bool(np.isfinite(med) and np.isfinite(med_rest) and med < 0.5 * med_rest),
                          "flagged": bool(flagged)})
         fl = [r for r in rows if r["cluster"] == c and r["flagged"]]
         notes[c] = "; ".join(f"subcluster {r['subcluster']} ({r['cells']} cells, {r['pct_of_cluster']:.0f}%) scores as "
-                             f"{r['best_label']} / {r['second_label']}" for r in fl) if fl else "checked: no subcluster flagged"
+                             f"{r['best_label']} / {r['second_label']}"
+                             + ("; low RNA: may be ambient signal" if r["low_rna"] else "") for r in fl) if fl else "checked: no subcluster flagged"
     del A.obs["_cl"]
     return sub, pd.DataFrame(rows, columns=FLAG_COLS), notes
 
