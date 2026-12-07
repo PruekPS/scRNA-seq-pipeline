@@ -185,7 +185,8 @@ The points below come from that run; treat them as what to check, not as settled
   nuclear gene can share the prefix (dog `MT-III`, a metallothionein), and `--mt-exclude MT-III`
   takes it out. If the list is empty, your reference has no mitochondrial genome; see
   [the next section](#optional-a-reference-without-a-mitochondrial-genome).
-- **Ambient RNA.** Likely a bigger issue here. See step 05d on [page 5](05-core-pipeline.md).
+- **Ambient RNA.** Likely a bigger issue here: RNA from broken nuclei sticks to intact ones before
+  fixation. Estimate it with step 01b, and flag affected genes with step 05d ([page 5](05-core-pipeline.md)).
 - **Short transcripts are lost.** Many short or mostly cytoplasmic transcripts are barely detected
   in FFPE nuclei. On the real run, NKG7, PRF1 and CD8B were absent, and CD3E was in 9 of 99 T/NK
   nuclei, so CD4 versus CD8 and cytotoxic states could not be called. Step 04b writes

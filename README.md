@@ -107,8 +107,9 @@ scripts/          the pipeline (Python; R for CellChat, DESeq2 and Trailmaker co
   00a_check_cell_calls.py      optional: are split-pipe's per-sample cell calls reliable? (page 3)
   00b_seurat_to_dge_format.R   Trailmaker Seurat export -> flat files
   00c_check_sublibrary_overlap.py  recommended: do sublibraries really hold different cells? (page 3)
-  00d_check_read_structure.py  optional: is a library full of short inserts? (page 3)
+  00d_check_read_structure.py  optional: short inserts, or an artifact sequence in the barcode read? (page 3)
   01_qc_filter.py              adaptive QC thresholds, doublets per sample
+  01b_ambient_rna.py, 01b_ambient.R   optional: estimate ambient RNA (SoupX, decontX); correct only if asked (page 5)
   02_normalize_pca.py          normalize, highly variable genes, PCA
   02b_harmony_integration.py   batch correction
   03_cluster.py                Leiden clustering at several resolutions, UMAP

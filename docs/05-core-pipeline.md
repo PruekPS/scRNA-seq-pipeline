@@ -90,6 +90,83 @@ population? If the latter, `--mad` is too strict for this dataset.
 
 ---
 
+## 01b — Ambient RNA: estimate, and correct only if needed (optional)
+
+> **Status:** tested on synthetic data with planted contamination (2%, 10%, 25%). Run in
+> estimate-only mode on two real Parse datasets: human PBMC (11 samples, about 140,000 cells)
+> and canine FFPE nuclei (4 samples, about 2,500 nuclei). There the two methods agreed within
+> 2-fold for every sample. **Correcting has not been checked against a ground truth on real
+> data**, so read the estimates before correcting anything.
+>
+> What the real data showed: FFPE nuclei 3–6% by both methods, removing mostly tumour genes
+> from other nuclei. PBMC 4–17% (SoupX) and 4–31% (decontX, median cell), highest in samples
+> made mostly of monocytes; the genes removed most were MALAT1, NEAT1, MT-RNR1/2 and monocyte
+> genes (LYZ, VCAN). So do not assume blood samples are clean. On 140,000 cells and 2 million
+> unfiltered barcodes the step took 31 minutes and 18 GB of memory (ask for 32 GB); on 2,500
+> nuclei, 1 minute.
+
+Ambient RNA is RNA from broken cells that is counted in other cells: a T cell seems to express a
+macrophage or lung gene. It matters most for tissue, nuclei and FFPE samples.
+
+**Parse is not droplet-based, and this changes what the tools mean.** In droplet methods, free
+RNA floats in the buffer and every droplet takes some. In Parse's split-pool method, barcoding
+happens inside fixed cells, so RNA floating free in a well is washed away. What still gets
+counted is RNA from broken cells that stuck to cells or nuclei **before fixation**, during
+dissociation or nuclei isolation. Round 1 barcodes the sample, so each sample has its own
+contamination, and this step estimates it per sample.
+
+| Method | How it estimates | Fit for Parse data |
+|---|---|---|
+| SoupX ([Young & Behjati 2020](https://doi.org/10.1093/gigascience/giaa151)) | measures the ambient profile from near-empty barcodes in `DGE_unfiltered`; one fraction (rho) per sample | built for droplets; Parse's near-empty barcodes are mostly debris and cell fragments, a stand-in for the ambient pool |
+| decontX ([Yang et al. 2020](https://doi.org/10.1186/s13059-020-1950-6)) | models each cell as its own cluster's profile plus a share of the other clusters'; one fraction per cell | needs no empty barcodes; closer to "RNA from other cells stuck to this one" |
+
+Install the two R packages once, as a job: `envs/install_ambient.sh` (its first lines give the
+`sbatch` command). They go into their own small environment, `scrna-ambient`, so `scrna` is not
+changed; 01b finds it by itself (or give `--rscript /path/to/Rscript`). Then estimate, which
+changes nothing:
+
+```bash
+python scripts/01b_ambient_rna.py --input $OUT/01_filtered.h5ad --plot-dir $OUT/ambient_rna/ \
+  --unfiltered-dir <combined>/all-sample/DGE_unfiltered
+```
+
+Without split-pipe's unfiltered folder (for example from Trailmaker), use `--methods decontx`.
+SoupX uses near-empty barcodes only from the sublibraries your cells come from, so a sublibrary
+you left out of the analysis does not shape the ambient profile (the output names any it left out).
+
+**Check:**
+- `ambient_rna/ambient_summary.csv` and `ambient_fraction.png`: the estimated fraction per sample from
+  each method. If both are a few percent, correction will change little; skip it.
+- Do the two methods agree? The script notes samples where they differ more than 3-fold. There,
+  the estimate is uncertain.
+- `ambient_genes_removed.csv`: the genes each method would remove most. They should be genes
+  that are high in one cell type and leak into others (haemoglobin, immunoglobulin, a lung or
+  tumour gene in immune cells). If they are genes the cells really express, the estimate is too
+  high.
+- In auto mode, SoupX's `soupx_rho_estimate_<sample>.pdf`. SoupX's automatic estimate fails on
+  some samples (it needs clear marker genes; on our synthetic test it failed on some samples
+  with 10–25% planted contamination). The step then records why in the `soupx_note` column,
+  prints a NOTE, and still gives decontX's estimates and SoupX's for the other samples. To retry,
+  lower SoupX's cutoffs (`--tfidf-min 0.5 --soup-quantile 0.75`), or give genes some cells
+  cannot express (`--soup-genes HBB HBA1 HBA2`), or a fixed `--rho`. `--apply soupx` refuses
+  while any sample has no estimate.
+
+Only if the estimates are clearly above zero, agree, and remove the right genes, correct with one
+method and continue from step 02 with the new file:
+
+```bash
+python scripts/01b_ambient_rna.py --input $OUT/01_filtered.h5ad --plot-dir $OUT/ambient_rna/ \
+  --unfiltered-dir <combined>/all-sample/DGE_unfiltered \
+  --apply decontx --output $OUT/01b_ambient.h5ad
+```
+
+The corrected counts (rounded to whole numbers) replace `X`. The originals stay in
+`layers["counts_uncorrected"]`, and the estimates are in `obs` (`soupx_rho`,
+`decontx_contamination`). Pseudobulk DE (step 10) then uses the corrected counts; say so in your
+methods. Step 05d is the lighter alternative: it flags likely ambient genes without changing counts.
+
+---
+
 ## 02 — Normalize, select genes, reduce dimensions
 
 ```bash

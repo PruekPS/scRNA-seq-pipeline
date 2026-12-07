@@ -72,6 +72,10 @@ workers before asking for more memory.
 | step 01 stops: `QC kept 0 of N cells; most were removed by the mt filter` | a nuclear gene shares the mitochondrial prefix (dog `MT-III`), or the prefix is wrong | read the printed mitochondrial gene list; `--mt-exclude MT-III` or fix `--species` (page 5) |
 | step 01 lists no mitochondrial genes for a species that should have them | the reference has no mitochondrial genome (e.g. Ensembl dog ROS_Cfam_1.0) | add it and rebuild the reference (page 3) |
 | split-pipe's valid-barcode rate is low (about 50%) | many read pairs may carry an artifact sequence instead of a barcode | `00d_check_read_structure.py` with `--r2` and `--r2-window` (page 3) |
+| 01b stops: `R package SoupX (or decontX) is not installed` | the optional R packages are missing, or 01b used another R | run `envs/install_ambient.sh` as a job (page 5); the line `R:` at the top of 01b's output shows which R it used |
+| 01b notes `SoupX could not estimate for <sample>` (reason in `soupx_note`) | SoupX found too few clear marker genes in that sample | decontX's estimate still stands; retry SoupX with `--tfidf-min 0.5 --soup-quantile 0.75`, or `--soup-genes` with genes some cells cannot express, or `--rho` (page 5) |
+| 01b stops: `Not correcting: SoupX has no estimate for ...` | `--apply soupx` with a sample SoupX could not estimate | fix that sample's SoupX estimate first, or use `--apply decontx` (page 5) |
+| 01b notes SoupX and decontX differ more than 3-fold | the estimate is uncertain for that sample | do not correct on that estimate alone; check the genes each would remove (page 5) |
 | 04b warns that most markers of a label are detected in under 2% of cells | the transcripts were not captured (common in nuclei and FFPE samples) | that label cannot be called from these data; use detected markers (page 5) |
 | step 14 stops: `No TF has 5+ targets` | the network's species does not match the data | fetch the right one with `14a_fetch_collectri.py` (page 9) |
 | step 13 stops: `No cell has a usable TCR` | no TCR cell passed step 12 | read step 12's match rate and chain-pairing report |
