@@ -409,8 +409,9 @@ python scripts/04e_flag_mixed_clusters.py ... --overrides $PROJECT/my_overrides.
 
 04b gives every cluster one label. When two cell types are close in expression, Leiden can merge a
 small group of one into a cluster of the other, and the cluster's label hides the group. On a dog
-FFPE nuclei run, dendritic cells (FLT3, LAMP3 and CCR7 high; no CD3E) made up 27% of a cluster
-labelled "T cell". A later cross-lineage check then reported them as T-myeloid doublets.
+FFPE nuclei run, a group with no T-cell genes (no CD3E) made up 27% of a cluster labelled "T cell".
+About half were mature dendritic cells (FLT3, LAMP3, CCR7 high); the other half carried B-cell genes
+(PAX5, BLK, POU2AF1). A later cross-lineage check reported the whole group as T-myeloid doublets.
 
 How it works. Each cluster with at least 40 cells (`--min-cluster`) is split again with Leiden
 (`--sub-resolution 0.5`) on the existing neighbour graph. Subclusters are named `<cluster>.<n>`,
@@ -447,14 +448,14 @@ built-in table or your map is its own lineage.
 |---|---|
 | A flag is a prompt, not a verdict | read the subcluster's own top genes and doublet scores before relabelling. A flag can also mark a low-RNA group whose scores come from ambient transcripts. When a flagged subcluster has under half the median counts of the rest of its cluster, the note adds `low RNA: may be ambient signal` |
 | The defaults come from one sample | tuned on one dog's FFPE nuclei (about 2,500 nuclei). `--margin` is in raw score units, so it depends on the panel and the data: read `subcluster_scores.csv` before trusting a flag or its absence |
-| A wrong panel label can still be "another lineage" | in that dog, the panel's `B cell` label also scored high in macrophages and dendritic cells, through BANK1, which they also express. The flagged DCs scored as "B cell / Dendritic cell" |
+| The best label is a pointer, not a name | in that dog, the panel's `B cell` label scored partly through BANK1, which macrophages and dendritic cells also express. The flagged group scored as "B cell / Dendritic cell" and turned out to be two groups: mature dendritic cells, and nuclei with PAX5, BLK and POU2AF1 that may be B cells or plasmacytoid DCs (CD79A/B, MS4A1 and IGHM were not detected anywhere in those data, so it stayed open). Read the subcluster's own markers, and subcluster it again if it looks mixed |
 | Per-cell ambient estimates mislead here | decontX compares each cell with its own cluster, so a real minority cell type inside a cluster also looks ambient-heavy (in the dog, the true DC subcluster read 19% against 2% for the rest). 04e uses counts for the low-RNA note, not decontX |
 | The flag says which lineage, not which cell type | the best label is a pointer; the subcluster's own markers decide the name |
 
 **Tested on** a planted mouse-like dataset (`tests/synthetic_mixed_clusters.py`): a T-cell cluster
 hiding 15% dendritic cells that 04b labels plain "T cell". 04e flags exactly that group and nothing
 in the clean fibroblast, macrophage and dendritic-cell clusters. Real data: the dog FFPE run above,
-where the same rule flagged the DC subcluster (27% of the "T cell" cluster).
+where the same rule flagged that group (27% of the "T cell" cluster).
 
 ---
 

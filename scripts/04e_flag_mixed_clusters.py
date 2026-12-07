@@ -3,8 +3,9 @@
 
 04b labels whole clusters. When two cell types sit close in expression space, Leiden can merge a
 small group of one type into a cluster of another, and the cluster label hides it. On a real dog
-FFPE nuclei run, dendritic cells (FLT3, LAMP3, CCR7; no CD3E) made up 27% of a cluster labelled
-"T cell", and a cross-lineage check then reported them as T-myeloid doublets. Nothing in 04b's
+FFPE nuclei run, a group with no T-cell genes (no CD3E) made up 27% of a cluster labelled "T cell":
+about half mature dendritic cells (FLT3, LAMP3, CCR7), half nuclei carrying B-cell genes (PAX5, BLK,
+POU2AF1). A cross-lineage check then reported the group as T-myeloid doublets. Nothing in 04b's
 output pointed at the mix.
 
 What it does, on 04b's output (it needs 04b's per-cell panel scores, the score_* columns, and the
@@ -35,7 +36,8 @@ cluster, so a real minority cell type inside a cluster also looks ambient-heavy.
 The defaults were tuned on one dog's FFPE nuclei (2,470 nuclei; synthetic 4-dog test). Scores are
 04b's raw score_genes values, so --margin depends on the panel and data: check
 subcluster_scores.csv before trusting a flag or its absence. In that data the panel's 'B cell'
-label attracted myeloid cells through BANK1, which macrophages and dendritic cells also express.
+label scored partly through BANK1, which macrophages and dendritic cells also express, so a 'B cell'
+best label is a pointer only: read the subcluster's own markers.
 
 Outputs (--output-dir): mixed_subclusters.csv (flagged subclusters), subcluster_scores.csv (every
 subcluster checked, with its best, second and best own-lineage label), mixed_clusters.csv (one row
