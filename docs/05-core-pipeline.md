@@ -403,7 +403,7 @@ unlabelled: check `marker_support`, step 04b and step 05e.
 ```bash
 python scripts/04e_flag_mixed_clusters.py --input $OUT/04b_annotated.h5ad --output $OUT/04e_checked.h5ad \
   --output-dir $OUT/mixed_check
-# after you have looked at a flagged subcluster's markers, relabel it:
+# after you have looked at a flagged group's markers, relabel it:
 python scripts/04e_flag_mixed_clusters.py ... --overrides $PROJECT/my_overrides.csv
 ```
 
@@ -420,9 +420,19 @@ of 04b's per-cell panel scores (the `score_*` columns). A group mean is much ste
 nuclei, whose scores are mostly noise in FFPE data. Each label belongs to a lineage (T/NK, B,
 myeloid, stromal, ...). A subcluster is flagged when:
 
-- neither of its two best labels belongs to the cluster's lineage, **and**
-- its best label beats the best label of the cluster's own lineage by at least 0.15 (`--margin`, in
+- its best label belongs to another lineage, **and**
+- that label beats the best label of the cluster's own lineage by at least 0.15 (`--margin`, in
   04b's score units).
+
+The second-best label may be the cluster's own lineage. In the dog, a group of B cells sat with
+dendritic cells inside a macrophage cluster, so the group scored "B cell / Dendritic cell". The first
+version of this rule also required the second label to be another lineage, and it missed that group;
+`--strict-second` brings that rule back.
+
+A flagged group can itself hold two cell types. So each flagged subcluster of 20 cells or more
+(`--resplit-min`; 0 turns it off) is split once more the same way, into pieces named
+`<cluster>.<n>.<m>` (e.g. `13.0.1`), and each piece is scored. In the dog, that group (`13.0`) split
+into 23 dendritic cells and 17 nuclei that scored as B cells.
 
 `Cycling` is never used, because any lineage can cycle (`--ignore-labels`). A tumour-like cluster
 may contain stromal cells without a flag (`--compatible`). A cluster that 04b already called
@@ -434,11 +444,12 @@ Outputs:
 |---|---|
 | `mixed_subclusters.csv` | the flagged subclusters: size, share of the cluster, best and second label, best own-lineage label, median counts of the subcluster and of the rest of its cluster, `low_rna` |
 | `subcluster_scores.csv` | every subcluster checked, flagged or not, so you can see how close the others came |
-| `mixed_clusters.csv` | one row per cluster with a note, e.g. `subcluster 9.1 (37 cells, 27%) scores as B cell / Dendritic cell` |
-| the `.h5ad` | obs `subcluster` and `mixed_subcluster`; with `--overrides`, `cell_type_reviewed` |
+| `mixed_pieces.csv` | the pieces of each flagged subcluster, scored the same way |
+| `mixed_clusters.csv` | one row per cluster with a note, e.g. `subcluster 2.2 (50 cells, 17%) scores as B cell / Dendritic cell; split: 2.2.0 (30, B cell), 2.2.1 (20, Dendritic cell)` (from the test) |
+| the `.h5ad` | obs `subcluster`, `piece` and `mixed_subcluster`; with `--overrides`, `cell_type_reviewed` |
 
-`--overrides` is a CSV with columns `cluster,label`. A row may name a whole cluster (`9`) or a
-subcluster (`9.1`), and a subcluster row wins over its cluster's row. The result goes to
+`--overrides` is a CSV with columns `cluster,label`. A row may name a whole cluster (`9`), a
+subcluster (`9.1`) or a piece (`9.1.0`); the most specific row wins. The result goes to
 `cell_type_reviewed`; `cell_type_v2` is never changed. An ID that is not in the object stops the run.
 
 For other panels or your own labels, give `--lineage-map` (CSV `label,lineage`). A label not in the
@@ -448,14 +459,20 @@ built-in table or your map is its own lineage.
 |---|---|
 | A flag is a prompt, not a verdict | read the subcluster's own top genes and doublet scores before relabelling. A flag can also mark a low-RNA group whose scores come from ambient transcripts. When a flagged subcluster has under half the median counts of the rest of its cluster, the note adds `low RNA: may be ambient signal` |
 | The defaults come from one sample | tuned on one dog's FFPE nuclei (about 2,500 nuclei). `--margin` is in raw score units, so it depends on the panel and the data: read `subcluster_scores.csv` before trusting a flag or its absence |
-| The best label is a pointer, not a name | in that dog, the panel's `B cell` label scored partly through BANK1, which macrophages and dendritic cells also express. The flagged group scored as "B cell / Dendritic cell" and turned out to be two groups: mature dendritic cells, and nuclei with PAX5, BLK and POU2AF1 that may be B cells or plasmacytoid DCs (CD79A/B, MS4A1 and IGHM were not detected anywhere in those data, so it stayed open). Read the subcluster's own markers, and subcluster it again if it looks mixed. For a `B cell` best label, BANK1 is weak evidence (most myeloid cells there expressed it); PAX5, with BLK, POU2AF1, TNFRSF13B or CD22, is strong. If you cannot tell, label it "B cell or pDC" rather than guess |
+| The best label is a pointer, not a name | in that dog, the panel's `B cell` label scored partly through BANK1, which macrophages and dendritic cells also express. The flagged group scored as "B cell / Dendritic cell" and turned out to be two groups: mature dendritic cells, and nuclei with PAX5, BLK and POU2AF1 that may be B cells or plasmacytoid DCs (CD79A/B, MS4A1 and IGHM were not detected anywhere in those data, so it stayed open). Read each piece's own markers. For a `B cell` best label, BANK1 is weak evidence (most myeloid cells there expressed it); PAX5, with BLK, POU2AF1, TNFRSF13B or CD22, is strong. If you cannot tell, label it "B cell or pDC" rather than guess |
 | Per-cell ambient estimates mislead here | decontX compares each cell with its own cluster, so a real minority cell type inside a cluster also looks ambient-heavy (in the dog, the true DC subcluster read 19% against 2% for the rest). 04e uses counts for the low-RNA note, not decontX |
 | The flag says which lineage, not which cell type | the best label is a pointer; the subcluster's own markers decide the name |
 
-**Tested on** a planted mouse-like dataset (`tests/synthetic_mixed_clusters.py`): a T-cell cluster
-hiding 15% dendritic cells that 04b labels plain "T cell". 04e flags exactly that group and nothing
-in the clean fibroblast, macrophage and dendritic-cell clusters. Real data: the dog FFPE run above,
-where the same rule flagged that group (27% of the "T cell" cluster).
+**Tested on** a planted mouse-like dataset (`tests/synthetic_mixed_clusters.py`) with two hidden
+groups that 04b does not see:
+
+- 15% dendritic cells in a "T cell" cluster: flagged.
+- B cells next to dendritic cells in a macrophage cluster: the group scores "B cell / Dendritic cell".
+  The rule flags it and `--strict-second` misses it, as the first rule did in the dog. The second
+  split separates the B cells.
+
+Nothing is flagged in the clean fibroblast, dendritic-cell and B-cell clusters. Real data: the dog FFPE
+run above, where both kinds of group were found.
 
 ---
 
