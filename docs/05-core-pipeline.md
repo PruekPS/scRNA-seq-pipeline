@@ -444,7 +444,7 @@ Outputs:
 |---|---|
 | `mixed_subclusters.csv` | the flagged subclusters: size, share of the cluster, best and second label, best own-lineage label, median counts of the subcluster and of the rest of its cluster, `low_rna` |
 | `subcluster_scores.csv` | every subcluster checked, flagged or not, so you can see how close the others came |
-| `mixed_pieces.csv` | the pieces of each flagged subcluster, scored the same way |
+| `mixed_pieces.csv` | the pieces of each flagged subcluster, scored the same way; a piece's median counts are compared with the cluster outside its parent subcluster (the parent's own reference), so a low-RNA piece keeps the warning even when its sibling pieces are low-RNA too |
 | `mixed_clusters.csv` | one row per cluster with a note, e.g. `subcluster 2.2 (50 cells, 17%) scores as B cell / Dendritic cell; split: 2.2.0 (30, B cell), 2.2.1 (20, Dendritic cell)` (from the test) |
 | the `.h5ad` | obs `subcluster`, `piece` and `mixed_subcluster`; with `--overrides`, `cell_type_reviewed` |
 

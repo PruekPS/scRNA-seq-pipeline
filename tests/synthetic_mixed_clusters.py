@@ -9,7 +9,7 @@ cluster on purpose, the way Leiden can merge a small group into a larger neighbo
 
 Checks: 04b labels the mixed cluster "T cell" (so the mix is hidden); 04e flags exactly one subcluster,
 inside the T-cell cluster, made of the planted DCs and scoring best as Dendritic cell; the clean clusters
-get no flag; the planted DCs (normal RNA) are not marked low RNA, and are when their counts are cut to a quarter; cell_type_v2 is unchanged; an overrides file relabels the flagged subcluster and a
+get no flag; the planted DCs (normal RNA) are not marked low RNA, and are when their counts are cut to a quarter (pieces too, against the parent's reference); cell_type_v2 is unchanged; an overrides file relabels the flagged subcluster and a
 subcluster row wins over its cluster's row; an unknown subcluster in the overrides file and an input
 without 04b scores both stop with a clear message.
 
@@ -197,6 +197,14 @@ def main():
         fl2 = fl2[fl2["cluster"] == "0"]
         ok = len(fl2) == 1 and bool(fl2["low_rna"].iat[0]) and "low RNA: may be ambient signal" in n2["0"]
     check("low-RNA subcluster gets the ambient caution", ok, n2["0"] if r.returncode == 0 else r.stderr[-300:])
+    ok, why = False, r.stderr[-300:]
+    if r.returncode == 0:
+        p2 = pd.read_csv(out / "check_lowrna" / "mixed_pieces.csv", dtype={"cluster": str, "subcluster": str})
+        p2 = p2[p2["subcluster"] == fl2["subcluster"].astype(str).iat[0]] if len(fl2) else p2.iloc[:0]
+        ref = float(fl2["median_counts_rest"].iat[0]) if len(fl2) else float("nan")
+        ok = len(p2) > 1 and bool(np.allclose(p2["median_counts_rest"].astype(float), ref)) and bool(p2["low_rna"].all())
+        why = f"{len(p2)} pieces; reference {ref:.0f} vs {p2['median_counts_rest'].round(0).tolist()}; low_rna {p2['low_rna'].tolist()}"
+    check("pieces use the parent's RNA reference and keep the low-RNA warning", ok, why)
 
     pd.DataFrame({"cluster": ["0.99"], "label": ["X"]}).to_csv(out / "bad_overrides.csv", index=False)
     r = run(S04E, "--input", out / "annotated.h5ad", "--output", out / "bad.h5ad", "--output-dir", out / "bad",

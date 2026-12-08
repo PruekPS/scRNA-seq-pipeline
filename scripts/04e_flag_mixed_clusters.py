@@ -27,7 +27,8 @@ neighbour graph from step 03):
      cells).
   4. A flagged subcluster of --resplit-min cells or more (default 20) is split once more, the same way,
      into pieces such as '9.1.0' (obs column 'piece'), because a flagged group can itself hold two cell
-     types. Pieces are scored like subclusters (mixed_pieces.csv).
+     types. Pieces are scored like subclusters (mixed_pieces.csv); a piece's RNA is compared with the
+     cluster outside its parent subcluster, so a low-RNA piece is not hidden by low-RNA siblings.
   5. Optional --overrides CSV (cluster,label): rows may name a cluster ('9'), a subcluster ('9.1') or a
      piece ('9.1.0'); the most specific row wins. The result goes to obs 'cell_type_reviewed';
      cell_type_v2 itself is never changed.
@@ -191,7 +192,7 @@ def check_clusters(A, groupby, lineage, compatible, ignore, min_cluster, min_sub
                     split_ids.append(ps)
                     parts = []
                     for pid, d in A.obs[sm].groupby(ps, observed=True):
-                        pr = score(d, m, ok_lin)
+                        pr = score(d, m & ~sm, ok_lin)  # RNA reference: the cluster outside the parent subcluster
                         if pr is None:
                             continue
                         prows.append({**base, "subcluster": r["subcluster"], "piece": pid,
