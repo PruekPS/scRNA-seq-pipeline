@@ -197,7 +197,7 @@ def check_clusters(A, groupby, lineage, compatible, ignore, min_cluster, min_sub
                             continue
                         prows.append({**base, "subcluster": r["subcluster"], "piece": pid,
                                       "pct_of_subcluster": round(100 * len(d) / sm.sum(), 1), **pr})
-                        parts.append(f"{pid} ({len(d)}, {pr['best_label']})")
+                        parts.append(f"{pid} ({len(d)}, {pr['best_label']}" + ("; low RNA" if pr["low_rna"] else "") + ")")
                     r["pieces"] = "; ".join(parts)
                     t += "; split: " + ", ".join(parts)
             texts.append(t)

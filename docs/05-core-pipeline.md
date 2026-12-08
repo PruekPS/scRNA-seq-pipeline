@@ -298,6 +298,17 @@ tissue: VCAN (fibroblasts and tumour, not only monocytes) and MSLN (many tumours
 mesothelium). **A tumour cluster has no label of its own in this panel**: it is usually called after
 its lineage (osteoblastic, fibroblast) or left `Ambiguous`. Use step 05e to support a tumour call.
 
+**Dendritic cells in dog FFPE nuclei score weakly.** Of the dog panel's four dendritic-cell genes,
+XCR1 is not in the dog gene annotation and CLEC10A was not detected in FFPE nuclei, so the label rests
+on FLT3 and CCR7. Dendritic cells that do not make CCR7 (not migrating) then score low, and weak
+genes of other labels can win: one dog group of such cells scored "B cell" (through BANK1) and
+"Monocyte" (through S100A8). Before relabelling a small myeloid group as B cell or monocyte, check
+FLT3 and ZBTB46 within the immune cells; KIT and IRF8 support a dendritic-cell call only together
+with those, because mast cells make KIT and B cells and pDCs make IRF8. Mature dendritic cells add
+CCR7, LAMP3 and CD274. Do not add ZBTB46 to the panel: in the dog nuclei it was in 58–60% of tumour
+and 14–36% of endothelial, smooth muscle and fibroblast nuclei. Added as a test, it did not rescue
+that group and pulled endothelial nuclei and a smooth muscle cluster towards Dendritic cell.
+
 ---
 
 ## 04c — Reference-based labels with CellTypist (optional, human immune cells)
@@ -461,6 +472,7 @@ built-in table or your map is its own lineage.
 | The defaults come from one sample | tuned on one dog's FFPE nuclei (about 2,500 nuclei). `--margin` is in raw score units, so it depends on the panel and the data: read `subcluster_scores.csv` before trusting a flag or its absence |
 | The best label is a pointer, not a name | in that dog, the panel's `B cell` label scored partly through BANK1, which macrophages and dendritic cells also express. The flagged group scored as "B cell / Dendritic cell" and turned out to be two groups: mature dendritic cells, and nuclei with PAX5, BLK and POU2AF1 that may be B cells or plasmacytoid DCs (CD79A/B, MS4A1 and IGHM were not detected anywhere in those data, so it stayed open). Read each piece's own markers. For a `B cell` best label, BANK1 is weak evidence (most myeloid cells there expressed it); PAX5, with BLK, POU2AF1, TNFRSF13B or CD22, is strong. If you cannot tell, label it "B cell or pDC" rather than guess |
 | Per-cell ambient estimates mislead here | decontX compares each cell with its own cluster, so a real minority cell type inside a cluster also looks ambient-heavy (in the dog, the true DC subcluster read 19% against 2% for the rest). 04e uses counts for the low-RNA note, not decontX |
+| A small dendritic-cell group can score as another lineage | in dog FFPE nuclei the dendritic-cell label rests on FLT3 and CCR7 (see 04b above), so dendritic cells without CCR7 can score best as `B cell` or `Monocyte`. In the dog data, one such piece scored "B cell / Monocyte" and was dendritic cells (ZBTB46, FLT3, IRF8; no PAX5). Check FLT3 and ZBTB46 (among immune cells only) before relabelling a piece |
 | The flag says which lineage, not which cell type | the best label is a pointer; the subcluster's own markers decide the name |
 
 **Tested on** a planted mouse-like dataset (`tests/synthetic_mixed_clusters.py`) with two hidden

@@ -202,9 +202,10 @@ def main():
         p2 = pd.read_csv(out / "check_lowrna" / "mixed_pieces.csv", dtype={"cluster": str, "subcluster": str})
         p2 = p2[p2["subcluster"] == fl2["subcluster"].astype(str).iat[0]] if len(fl2) else p2.iloc[:0]
         ref = float(fl2["median_counts_rest"].iat[0]) if len(fl2) else float("nan")
-        ok = len(p2) > 1 and bool(np.allclose(p2["median_counts_rest"].astype(float), ref)) and bool(p2["low_rna"].all())
+        ok = (len(p2) > 1 and bool(np.allclose(p2["median_counts_rest"].astype(float), ref)) and bool(p2["low_rna"].all())
+              and n2["0"].count("; low RNA)") == len(p2))
         why = f"{len(p2)} pieces; reference {ref:.0f} vs {p2['median_counts_rest'].round(0).tolist()}; low_rna {p2['low_rna'].tolist()}"
-    check("pieces use the parent's RNA reference and keep the low-RNA warning", ok, why)
+    check("pieces use the parent's RNA reference and keep the low-RNA warning, also in the note", ok, why)
 
     pd.DataFrame({"cluster": ["0.99"], "label": ["X"]}).to_csv(out / "bad_overrides.csv", index=False)
     r = run(S04E, "--input", out / "annotated.h5ad", "--output", out / "bad.h5ad", "--output-dir", out / "bad",
